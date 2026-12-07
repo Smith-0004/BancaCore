@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Préstamos · BancaCore</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <aside id="sidebar-root" class="sidebar"></aside>
+        <div class="app-main">
+            <header id="topbar-root" class="topbar"></header>
+            <main class="page-content">
+                <section class="card">
+                    <div class="card-header">
+                        <div>
+                            <div class="card-title"><i data-lucide="landmark"></i> <span id="form-titulo">Registrar Nuevo Préstamo</span></div>
+                            <div class="card-subtitle">Otorgamiento de créditos vinculados al cliente, cuenta de desembolso y oficial aprobador</div>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <form id="form-prestamo">
+                            <input type="hidden" id="id_prestamo">
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label class="form-label" for="codigo_prestamo">Código de Préstamo *</label>
+                                    <input type="text" id="codigo_prestamo" class="form-control mono" placeholder="ej. PRE-2026-0005" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="id_cliente">Cliente Solicitante *</label>
+                                    <select id="id_cliente" class="form-select" required></select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="id_cuenta_desembolso">Cuenta de Desembolso *</label>
+                                    <select id="id_cuenta_desembolso" class="form-select" required></select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="id_empleado_aprobador">Oficial Aprobador *</label>
+                                    <select id="id_empleado_aprobador" class="form-select" required></select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="monto_aprobado">Monto Aprobado *</label>
+                                    <input type="number" id="monto_aprobado" class="form-control" step="0.01" min="1" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="saldo_pendiente">Saldo Pendiente *</label>
+                                    <input type="number" id="saldo_pendiente" class="form-control" step="0.01" min="0" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="tasa_interes">Tasa de Interés (%) *</label>
+                                    <input type="number" id="tasa_interes" class="form-control" step="0.01" min="0" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="plazo_meses">Plazo (Meses) *</label>
+                                    <input type="number" id="plazo_meses" class="form-control" min="1" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="estado">Estado *</label>
+                                    <select id="estado" class="form-select" required>
+                                        <option value="Vigente">Vigente</option>
+                                        <option value="En Mora">En Mora</option>
+                                        <option value="Pagado">Pagado</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="fecha_desembolso">Fecha de Desembolso *</label>
+                                    <input type="date" id="fecha_desembolso" class="form-control" required>
+                                </div>
+                            </div>
+                            <div class="form-actions">
+                                <button type="button" id="btn-cancelar" class="btn btn-secondary" style="display:none;">Cancelar Edición</button>
+                                <button type="submit" class="btn btn-primary"><i data-lucide="save"></i> Guardar Préstamo</button>
+                            </div>
+                        </form>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div class="card-title"><i data-lucide="list"></i> Cartera de Préstamos</div>
+                        <div class="toolbar">
+                            <div class="search-box">
+                                <i data-lucide="search"></i>
+                                <input type="text" id="buscar" class="form-control" placeholder="Buscar por código, cliente, oficial o estado...">
+                            </div>
+                            <button type="button" id="btn-refrescar" class="btn btn-secondary btn-sm"><i data-lucide="refresh-cw"></i> Actualizar</button>
+                        </div>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Código</th>
+                                    <th>Cliente</th>
+                                    <th>Cuenta Desembolso</th>
+                                    <th>Oficial Aprobador</th>
+                                    <th class="num">Monto Aprobado</th>
+                                    <th class="num">Saldo Pendiente</th>
+                                    <th class="num">Tasa / Plazo</th>
+                                    <th>Estado</th>
+                                    <th class="num">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbody-datos">
+                                <tr><td colspan="9" class="empty-state">Cargando préstamos...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="auth.js"></script>
+    <script src="nav.js"></script>
+    <script>
+        const sesion = window.BancaNav.inicializar('Préstamos Bancarios', 'Administración de cartera crediticia y condiciones');
+        let registros = [];
+
+        const form = document.getElementById('form-prestamo');
+        const idInput = document.getElementById('id_prestamo');
+        const btnCancelar = document.getElementById('btn-cancelar');
+        const formTitulo = document.getElementById('form-titulo');
+        const tbody = document.getElementById('tbody-datos');
+        const inputBuscar = document.getElementById('buscar');
+        const inputMonto = document.getElementById('monto_aprobado');
+        const inputSaldo = document.getElementById('saldo_pendiente');
+        const fechaInput = document.getElementById('fecha_desembolso');
+
+        function hoyISO() { return new Date().toISOString().slice(0, 10); }
+
+        function limpiarFormulario() {
+            form.reset();
+            idInput.value = '';
+            fechaInput.value = hoyISO();
+            document.getElementById('id_empleado_aprobador').value = sesion.id_empleado;
+            formTitulo.textContent = 'Registrar Nuevo Préstamo';
+            btnCancelar.style.display = 'none';
+        }
+
+        inputMonto.addEventListener('input', () => {
+            if (!idInput.value) inputSaldo.value = inputMonto.value;
+        });
+
+        async function cargarCatalogos() {
+            const [resCli, resCta, resEmp] = await Promise.all([
+                db.from('clientes').select('id_cliente, ci_nit, nombres, apellidos').order('nombres'),
+                db.from('cuentas_bancarias').select('id_cuenta, numero_cuenta, moneda, clientes ( nombres, apellidos )').order('numero_cuenta'),
+                db.from('empleados').select('id_empleado, nombre_completo, rol').order('nombre_completo')
+            ]);
+            document.getElementById('id_cliente').innerHTML = '<option value="">Seleccione cliente...</option>' +
+                (resCli.data || []).map(c => `<option value="${c.id_cliente}">${BancaUI.esc(c.nombres)} ${BancaUI.esc(c.apellidos)} (${BancaUI.esc(c.ci_nit)})</option>`).join('');
+            document.getElementById('id_cuenta_desembolso').innerHTML = '<option value="">Seleccione cuenta...</option>' +
+                (resCta.data || []).map(c => `<option value="${c.id_cuenta}">${BancaUI.esc(c.numero_cuenta)} (${BancaUI.esc(c.moneda)}) - ${BancaUI.esc(c.clientes ? `${c.clientes.nombres} ${c.clientes.apellidos}` : '')}</option>`).join('');
+            document.getElementById('id_empleado_aprobador').innerHTML = '<option value="">Seleccione oficial...</option>' +
+                (resEmp.data || []).map(e => `<option value="${e.id_empleado}">${BancaUI.esc(e.nombre_completo)} (${BancaUI.esc(e.rol)})</option>`).join('');
+            document.getElementById('id_empleado_aprobador').value = sesion.id_empleado;
+        }
+
+        function renderTabla(lista) {
+            if (!lista.length) {
+                tbody.innerHTML = '<tr><td colspan="9" class="empty-state">No existen préstamos registrados.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = lista.map(p => {
+                const moneda = p.cuentas_bancarias?.moneda || 'BOB';
+                return `
+                    <tr>
+                        <td class="mono"><strong>${BancaUI.esc(p.codigo_prestamo)}</strong></td>
+                        <td>${BancaUI.esc(p.clientes ? `${p.clientes.nombres} ${p.clientes.apellidos}` : '—')}</td>
+                        <td class="mono">${BancaUI.esc(p.cuentas_bancarias?.numero_cuenta || '—')}</td>
+                        <td>${BancaUI.esc(p.empleados?.nombre_completo || '—')}</td>
+                        <td class="num">${BancaUI.formatoMoneda(p.monto_aprobado, moneda)}</td>
+                        <td class="num"><strong>${BancaUI.formatoMoneda(p.saldo_pendiente, moneda)}</strong></td>
+                        <td class="num">${Number(p.tasa_interes).toFixed(2)}% · ${p.plazo_meses}m</td>
+                        <td>${BancaUI.badgeEstado(p.estado)}</td>
+                        <td>
+                            <div class="actions-cell">
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="editarRegistro(${p.id_prestamo})">Editar</button>
+                                <button type="button" class="btn btn-danger-outline btn-sm" onclick="eliminarRegistro(${p.id_prestamo})">Eliminar</button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        async function cargarDatos() {
+            const { data, error } = await db
+                .from('prestamos')
+                .select('*, clientes ( nombres, apellidos ), cuentas_bancarias ( numero_cuenta, moneda ), empleados ( nombre_completo )')
+                .order('id_prestamo', { ascending: false });
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            registros = data || [];
+            filtrar();
+        }
+
+        function filtrar() {
+            const q = inputBuscar.value.trim().toLowerCase();
+            renderTabla(registros.filter(r =>
+                `${r.codigo_prestamo} ${r.clientes?.nombres || ''} ${r.clientes?.apellidos || ''} ${r.empleados?.nombre_completo || ''} ${r.estado}`.toLowerCase().includes(q)
+            ));
+        }
+
+        window.editarRegistro = function(id) {
+            const r = registros.find(x => x.id_prestamo === id);
+            if (!r) return;
+            idInput.value = r.id_prestamo;
+            document.getElementById('codigo_prestamo').value = r.codigo_prestamo;
+            document.getElementById('id_cliente').value = r.id_cliente;
+            document.getElementById('id_cuenta_desembolso').value = r.id_cuenta_desembolso;
+            document.getElementById('id_empleado_aprobador').value = r.id_empleado_aprobador;
+            inputMonto.value = r.monto_aprobado;
+            inputSaldo.value = r.saldo_pendiente;
+            document.getElementById('tasa_interes').value = r.tasa_interes;
+            document.getElementById('plazo_meses').value = r.plazo_meses;
+            document.getElementById('estado').value = r.estado;
+            fechaInput.value = String(r.fecha_desembolso).slice(0, 10);
+            formTitulo.textContent = `Editando Préstamo: ${r.codigo_prestamo}`;
+            btnCancelar.style.display = 'inline-flex';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        window.eliminarRegistro = async function(id) {
+            if (!confirm('¿Eliminar este préstamo? Si tiene cuotas pagadas registradas, la operación será rechazada.')) return;
+            const { error } = await db.from('prestamos').delete().eq('id_prestamo', id);
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            BancaUI.mostrarToast('Préstamo eliminado.', 'success');
+            if (Number(idInput.value) === id) limpiarFormulario();
+            cargarDatos();
+        };
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                codigo_prestamo: document.getElementById('codigo_prestamo').value.trim(),
+                id_cliente: Number(document.getElementById('id_cliente').value),
+                id_cuenta_desembolso: Number(document.getElementById('id_cuenta_desembolso').value),
+                id_empleado_aprobador: Number(document.getElementById('id_empleado_aprobador').value),
+                monto_aprobado: Number(inputMonto.value),
+                saldo_pendiente: Number(inputSaldo.value),
+                tasa_interes: Number(document.getElementById('tasa_interes').value),
+                plazo_meses: Number(document.getElementById('plazo_meses').value),
+                estado: document.getElementById('estado').value,
+                fecha_desembolso: fechaInput.value
+            };
+            const id = idInput.value;
+            const res = id
+                ? await db.from('prestamos').update(payload).eq('id_prestamo', Number(id))
+                : await db.from('prestamos').insert([payload]);
+            if (res.error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(res.error), 'error');
+            BancaUI.mostrarToast(id ? 'Préstamo actualizado.' : 'Préstamo registrado exitosamente.', 'success');
+            limpiarFormulario();
+            cargarDatos();
+        });
+
+        btnCancelar.addEventListener('click', limpiarFormulario);
+        inputBuscar.addEventListener('input', filtrar);
+        document.getElementById('btn-refrescar').addEventListener('click', cargarDatos);
+        if (sesion) {
+            fechaInput.value = hoyISO();
+            cargarCatalogos().then(cargarDatos);
+        }
+    </script>
+</body>
+</html>

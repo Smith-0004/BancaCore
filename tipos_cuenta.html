@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tipos de Cuenta · BancaCore</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <aside id="sidebar-root" class="sidebar"></aside>
+        <div class="app-main">
+            <header id="topbar-root" class="topbar"></header>
+            <main class="page-content">
+                <section class="card">
+                    <div class="card-header">
+                        <div>
+                            <div class="card-title"><i data-lucide="layers"></i> <span id="form-titulo">Registrar Producto / Tipo de Cuenta</span></div>
+                            <div class="card-subtitle">Configuración de monedas, tasas de interés anual y condiciones de apertura</div>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <form id="form-tipo">
+                            <input type="hidden" id="id_tipo_cuenta">
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label class="form-label" for="nombre">Nombre del Producto *</label>
+                                    <input type="text" id="nombre" class="form-control" placeholder="ej. Caja de Ahorro Juvenil BOB" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="moneda">Moneda *</label>
+                                    <select id="moneda" class="form-select" required>
+                                        <option value="BOB">BOB (Bolivianos)</option>
+                                        <option value="USD">USD (Dólares Americanos)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="tasa_interes_anual">Tasa de Interés Anual (%) *</label>
+                                    <input type="number" id="tasa_interes_anual" class="form-control" step="0.01" min="0" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="monto_minimo_apertura">Monto Mínimo Apertura *</label>
+                                    <input type="number" id="monto_minimo_apertura" class="form-control" step="0.01" min="0" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="comision_mantenimiento">Comisión Mantenimiento *</label>
+                                    <input type="number" id="comision_mantenimiento" class="form-control" step="0.01" min="0" value="0.00" required>
+                                </div>
+                            </div>
+                            <div class="form-actions">
+                                <button type="button" id="btn-cancelar" class="btn btn-secondary" style="display:none;">Cancelar Edición</button>
+                                <button type="submit" class="btn btn-primary"><i data-lucide="save"></i> Guardar Tipo de Cuenta</button>
+                            </div>
+                        </form>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div class="card-title"><i data-lucide="list"></i> Catálogo de Tipos de Cuenta</div>
+                        <div class="toolbar">
+                            <div class="search-box">
+                                <i data-lucide="search"></i>
+                                <input type="text" id="buscar" class="form-control" placeholder="Buscar por producto o moneda...">
+                            </div>
+                            <button type="button" id="btn-refrescar" class="btn btn-secondary btn-sm"><i data-lucide="refresh-cw"></i> Actualizar</button>
+                        </div>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Nombre del Producto</th>
+                                    <th>Moneda</th>
+                                    <th class="num">Tasa Anual</th>
+                                    <th class="num">Mínimo Apertura</th>
+                                    <th class="num">Comisión Mensual</th>
+                                    <th class="num">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbody-datos">
+                                <tr><td colspan="6" class="empty-state">Cargando catálogo...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="auth.js"></script>
+    <script src="nav.js"></script>
+    <script>
+        const sesion = window.BancaNav.inicializar('Tipos de Cuenta', 'Tarifario, monedas y tasas vigentes');
+        let registros = [];
+
+        const form = document.getElementById('form-tipo');
+        const idInput = document.getElementById('id_tipo_cuenta');
+        const btnCancelar = document.getElementById('btn-cancelar');
+        const formTitulo = document.getElementById('form-titulo');
+        const tbody = document.getElementById('tbody-datos');
+        const inputBuscar = document.getElementById('buscar');
+
+        function limpiarFormulario() {
+            form.reset();
+            idInput.value = '';
+            document.getElementById('comision_mantenimiento').value = '0.00';
+            formTitulo.textContent = 'Registrar Producto / Tipo de Cuenta';
+            btnCancelar.style.display = 'none';
+        }
+
+        function renderTabla(lista) {
+            if (!lista.length) {
+                tbody.innerHTML = '<tr><td colspan="6" class="empty-state">No hay tipos de cuenta registrados.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = lista.map(t => `
+                <tr>
+                    <td><strong>${BancaUI.esc(t.nombre)}</strong></td>
+                    <td><span class="badge badge-primary">${BancaUI.esc(t.moneda)}</span></td>
+                    <td class="num">${Number(t.tasa_interes_anual).toFixed(2)}%</td>
+                    <td class="num">${BancaUI.formatoMoneda(t.monto_minimo_apertura, t.moneda)}</td>
+                    <td class="num">${BancaUI.formatoMoneda(t.comision_mantenimiento, t.moneda)}</td>
+                    <td>
+                        <div class="actions-cell">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="editarRegistro(${t.id_tipo_cuenta})">Editar</button>
+                            <button type="button" class="btn btn-danger-outline btn-sm" onclick="eliminarRegistro(${t.id_tipo_cuenta})">Eliminar</button>
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        async function cargarDatos() {
+            const { data, error } = await db.from('tipos_cuenta').select('*').order('id_tipo_cuenta');
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            registros = data || [];
+            filtrar();
+        }
+
+        function filtrar() {
+            const q = inputBuscar.value.trim().toLowerCase();
+            renderTabla(registros.filter(r => `${r.nombre} ${r.moneda}`.toLowerCase().includes(q)));
+        }
+
+        window.editarRegistro = function(id) {
+            const r = registros.find(x => x.id_tipo_cuenta === id);
+            if (!r) return;
+            idInput.value = r.id_tipo_cuenta;
+            document.getElementById('nombre').value = r.nombre;
+            document.getElementById('moneda').value = r.moneda;
+            document.getElementById('tasa_interes_anual').value = r.tasa_interes_anual;
+            document.getElementById('monto_minimo_apertura').value = r.monto_minimo_apertura;
+            document.getElementById('comision_mantenimiento').value = r.comision_mantenimiento;
+            formTitulo.textContent = `Editando: ${r.nombre}`;
+            btnCancelar.style.display = 'inline-flex';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        window.eliminarRegistro = async function(id) {
+            if (!confirm('¿Eliminar este tipo de cuenta?')) return;
+            const { error } = await db.from('tipos_cuenta').delete().eq('id_tipo_cuenta', id);
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            BancaUI.mostrarToast('Tipo de cuenta eliminado.', 'success');
+            if (Number(idInput.value) === id) limpiarFormulario();
+            cargarDatos();
+        };
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                nombre: document.getElementById('nombre').value.trim(),
+                moneda: document.getElementById('moneda').value,
+                tasa_interes_anual: Number(document.getElementById('tasa_interes_anual').value),
+                monto_minimo_apertura: Number(document.getElementById('monto_minimo_apertura').value),
+                comision_mantenimiento: Number(document.getElementById('comision_mantenimiento').value)
+            };
+            const id = idInput.value;
+            const res = id
+                ? await db.from('tipos_cuenta').update(payload).eq('id_tipo_cuenta', Number(id))
+                : await db.from('tipos_cuenta').insert([payload]);
+            if (res.error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(res.error), 'error');
+            BancaUI.mostrarToast(id ? 'Producto actualizado.' : 'Tipo de cuenta creado.', 'success');
+            limpiarFormulario();
+            cargarDatos();
+        });
+
+        btnCancelar.addEventListener('click', limpiarFormulario);
+        inputBuscar.addEventListener('input', filtrar);
+        document.getElementById('btn-refrescar').addEventListener('click', cargarDatos);
+        if (sesion) cargarDatos();
+    </script>
+</body>
+</html>

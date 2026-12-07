@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reporte por Sucursal · BancaCore</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <aside id="sidebar-root" class="sidebar"></aside>
+        <div class="app-main">
+            <header id="topbar-root" class="topbar"></header>
+            <main class="page-content">
+                <section class="kpi-grid">
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Sucursales Analizadas</span>
+                            <div class="kpi-icon"><i data-lucide="building-2"></i></div>
+                        </div>
+                        <div class="kpi-value" id="kpi-sucursales">—</div>
+                        <div class="kpi-sub" id="kpi-clientes-tot">Clientes totales registrados</div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Capital Total en Custodia</span>
+                            <div class="kpi-icon"><i data-lucide="wallet"></i></div>
+                        </div>
+                        <div class="kpi-value" id="kpi-capital">—</div>
+                        <div class="kpi-sub" id="kpi-cuentas-act">Cuentas activas consolidadas</div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Total Depósitos Procesados</span>
+                            <div class="kpi-icon"><i data-lucide="arrow-down-left"></i></div>
+                        </div>
+                        <div class="kpi-value amount-positive" id="kpi-depositos">—</div>
+                        <div class="kpi-sub">Ingresos confirmados en ventanilla</div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Volumen Total Movilizado</span>
+                            <div class="kpi-icon"><i data-lucide="activity"></i></div>
+                        </div>
+                        <div class="kpi-value" id="kpi-volumen">—</div>
+                        <div class="kpi-sub" id="kpi-trx-tot">Operaciones completadas</div>
+                    </article>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div>
+                            <div class="card-title"><i data-lucide="bar-chart-3"></i> Comparativa de Capital en Custodia y Volumen Operativo por Sucursal</div>
+                            <div class="card-subtitle">Fuente SQL: <code>v_reporte_financiero_sucursales</code> (JOIN múltiple + GROUP BY sucursal)</div>
+                        </div>
+                        <button type="button" id="btn-refrescar" class="btn btn-secondary btn-sm">
+                            <i data-lucide="refresh-cw"></i> Actualizar Reporte
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-container">
+                            <canvas id="grafico-sucursales"></canvas>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div class="card-title"><i data-lucide="table"></i> Detalle Financiero Agrupado por Sucursal</div>
+                        <div class="toolbar">
+                            <div class="search-box">
+                                <i data-lucide="search"></i>
+                                <input type="text" id="buscar" class="form-control" placeholder="Filtrar por código, sucursal o ciudad...">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Código</th>
+                                    <th>Sucursal</th>
+                                    <th>Ciudad</th>
+                                    <th>Estado</th>
+                                    <th class="num">Clientes</th>
+                                    <th class="num">Cuentas Activas</th>
+                                    <th class="num">Capital en Custodia</th>
+                                    <th class="num">N° Trx</th>
+                                    <th class="num">Depósitos</th>
+                                    <th class="num">Retiros / Transf.</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbody-reporte">
+                                <tr><td colspan="10" class="empty-state">Ejecutando consulta relacional en Supabase...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="auth.js"></script>
+    <script src="nav.js"></script>
+    <script>
+        const sesion = window.BancaNav.inicializar(
+            'Reporte 1: Rendimiento por Sucursal',
+            'Consolidado SQL JOIN + GROUP BY de sucursales, clientes, cuentas y transacciones'
+        );
+
+        let datos = [];
+        let chartInstance = null;
+
+        const tbody = document.getElementById('tbody-reporte');
+        const inputBuscar = document.getElementById('buscar');
+
+        function renderKPIs(lista) {
+            const totalClientes = lista.reduce((a, r) => a + Number(r.cantidad_clientes || 0), 0);
+            const totalCuentasActivas = lista.reduce((a, r) => a + Number(r.cuentas_activas || 0), 0);
+            const totalCuentas = lista.reduce((a, r) => a + Number(r.total_cuentas || 0), 0);
+            const capitalTotal = lista.reduce((a, r) => a + Number(r.capital_custodia || 0), 0);
+            const totalDepositos = lista.reduce((a, r) => a + Number(r.monto_depositos || 0), 0);
+            const totalVolumen = lista.reduce((a, r) => a + Number(r.volumen_total_movilizado || 0), 0);
+            const totalTrx = lista.reduce((a, r) => a + Number(r.num_transacciones || 0), 0);
+
+            document.getElementById('kpi-sucursales').textContent = lista.length;
+            document.getElementById('kpi-clientes-tot').textContent = `${totalClientes} clientes registrados`;
+            document.getElementById('kpi-capital').textContent = BancaUI.formatoMoneda(capitalTotal, 'BOB');
+            document.getElementById('kpi-cuentas-act').textContent = `${totalCuentasActivas} activas de ${totalCuentas} cuentas`;
+            document.getElementById('kpi-depositos').textContent = BancaUI.formatoMoneda(totalDepositos, 'BOB');
+            document.getElementById('kpi-volumen').textContent = BancaUI.formatoMoneda(totalVolumen, 'BOB');
+            document.getElementById('kpi-trx-tot').textContent = `${totalTrx} transacciones registradas`;
+        }
+
+        function renderGrafico(lista) {
+            const ctx = document.getElementById('grafico-sucursales').getContext('2d');
+            if (chartInstance) chartInstance.destroy();
+
+            chartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: lista.map(r => `${r.ciudad} (${r.codigo_sucursal})`),
+                    datasets: [
+                        {
+                            label: 'Capital en Custodia',
+                            data: lista.map(r => Number(r.capital_custodia || 0)),
+                            backgroundColor: '#0F2942',
+                            borderRadius: 5,
+                            maxBarThickness: 44
+                        },
+                        {
+                            label: 'Depósitos',
+                            data: lista.map(r => Number(r.monto_depositos || 0)),
+                            backgroundColor: '#047857',
+                            borderRadius: 5,
+                            maxBarThickness: 44
+                        },
+                        {
+                            label: 'Retiros / Transferencias / Pagos',
+                            data: lista.map(r => Number(r.monto_retiros_transferencias || 0)),
+                            backgroundColor: '#1D4ED8',
+                            borderRadius: 5,
+                            maxBarThickness: 44
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: {
+                                font: { family: 'Inter', size: 12 },
+                                color: '#334155',
+                                boxWidth: 12
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: (context) => `${context.dataset.label}: ${BancaUI.formatoMoneda(context.parsed.y, 'BOB')}`
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#E2E8F0' },
+                            ticks: {
+                                color: '#475569',
+                                font: { family: 'Inter', size: 11 },
+                                callback: (v) => 'Bs. ' + Number(v).toLocaleString('es-BO')
+                            }
+                        },
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: '#334155', font: { family: 'Inter', size: 12 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderTabla(lista) {
+            if (!lista.length) {
+                tbody.innerHTML = '<tr><td colspan="10" class="empty-state">No existen resultados para los criterios de búsqueda.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = lista.map(r => `
+                <tr>
+                    <td class="mono"><strong>${BancaUI.esc(r.codigo_sucursal)}</strong></td>
+                    <td><strong>${BancaUI.esc(r.nombre_sucursal)}</strong></td>
+                    <td>${BancaUI.esc(r.ciudad)}</td>
+                    <td>${BancaUI.badgeEstado(r.estado)}</td>
+                    <td class="num">${r.cantidad_clientes}</td>
+                    <td class="num">${r.cuentas_activas} / ${r.total_cuentas}</td>
+                    <td class="num"><strong>${BancaUI.formatoMoneda(r.capital_custodia, 'BOB')}</strong></td>
+                    <td class="num"><span class="badge badge-primary">${r.num_transacciones}</span></td>
+                    <td class="num amount-positive">${BancaUI.formatoMoneda(r.monto_depositos, 'BOB')}</td>
+                    <td class="num amount-negative">${BancaUI.formatoMoneda(r.monto_retiros_transferencias, 'BOB')}</td>
+                </tr>
+            `).join('');
+        }
+
+        function filtrar() {
+            const q = inputBuscar.value.trim().toLowerCase();
+            renderTabla(datos.filter(r =>
+                `${r.codigo_sucursal} ${r.nombre_sucursal} ${r.ciudad} ${r.estado}`.toLowerCase().includes(q)
+            ));
+        }
+
+        async function cargarReporte() {
+            const { data, error } = await db.from('v_reporte_financiero_sucursales').select('*');
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            datos = data || [];
+            renderKPIs(datos);
+            renderGrafico(datos);
+            filtrar();
+        }
+
+        inputBuscar.addEventListener('input', filtrar);
+        document.getElementById('btn-refrescar').addEventListener('click', cargarReporte);
+        if (sesion) cargarReporte();
+    </script>
+</body>
+</html>

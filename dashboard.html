@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Panel Principal · BancaCore</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <aside id="sidebar-root" class="sidebar"></aside>
+        <div class="app-main">
+            <header id="topbar-root" class="topbar"></header>
+            <main class="page-content">
+                <section class="kpi-grid">
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Clientes Activos</span>
+                            <div class="kpi-icon"><i data-lucide="users"></i></div>
+                        </div>
+                        <div class="kpi-value" id="kpi-clientes">—</div>
+                        <div class="kpi-sub" id="kpi-clientes-sub">Cargando base de clientes...</div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Capital en Custodia (BOB)</span>
+                            <div class="kpi-icon"><i data-lucide="wallet"></i></div>
+                        </div>
+                        <div class="kpi-value" id="kpi-capital-bob">—</div>
+                        <div class="kpi-sub" id="kpi-cuentas-bob">Cuentas en bolivianos</div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Capital en Custodia (USD)</span>
+                            <div class="kpi-icon"><i data-lucide="dollar-sign"></i></div>
+                        </div>
+                        <div class="kpi-value" id="kpi-capital-usd">—</div>
+                        <div class="kpi-sub" id="kpi-cuentas-usd">Cuentas en dólares</div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Cartera de Préstamos Pendiente</span>
+                            <div class="kpi-icon"><i data-lucide="landmark"></i></div>
+                        </div>
+                        <div class="kpi-value" id="kpi-cartera">—</div>
+                        <div class="kpi-sub" id="kpi-prestamos-sub">Créditos vigentes y en mora</div>
+                    </article>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div>
+                            <div class="card-title"><i data-lucide="compass"></i> Accesos Directos Operativos y Analíticos</div>
+                            <div class="card-subtitle">Operaciones transaccionales atómicas y vistas exclusivas de reportes SQL JOIN</div>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="quick-links-grid">
+                            <a href="transacciones.html" class="quick-link-card">
+                                <div class="kpi-icon"><i data-lucide="arrow-left-right"></i></div>
+                                <div>
+                                    <strong>Transacciones Financieras</strong>
+                                    <span>Depósitos, retiros y transferencias con control COMMIT / ROLLBACK</span>
+                                </div>
+                            </a>
+                            <a href="pagos_prestamos.html" class="quick-link-card">
+                                <div class="kpi-icon"><i data-lucide="receipt"></i></div>
+                                <div>
+                                    <strong>Pagos de Préstamos</strong>
+                                    <span>Amortización atómica vinculada a cuentas y cartera</span>
+                                </div>
+                            </a>
+                            <a href="reporte_sucursales.html" class="quick-link-card">
+                                <div class="kpi-icon"><i data-lucide="bar-chart-3"></i></div>
+                                <div>
+                                    <strong>Reporte 1: Sucursales</strong>
+                                    <span>Rendimiento financiero y volumen operativo agrupado</span>
+                                </div>
+                            </a>
+                            <a href="reporte_clientes.html" class="quick-link-card">
+                                <div class="kpi-icon"><i data-lucide="pie-chart"></i></div>
+                                <div>
+                                    <strong>Reporte 2: Clientes</strong>
+                                    <span>Consolidado patrimonial, cuentas y deuda vigente</span>
+                                </div>
+                            </a>
+                            <a href="reporte_prestamos.html" class="quick-link-card">
+                                <div class="kpi-icon"><i data-lucide="file-spreadsheet"></i></div>
+                                <div>
+                                    <strong>Reporte 3: Préstamos</strong>
+                                    <span>Recuperación de cartera y recaudación por oficial</span>
+                                </div>
+                            </a>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div>
+                            <div class="card-title"><i data-lucide="clock"></i> Últimas Transacciones Registradas</div>
+                            <div class="card-subtitle">Sincronización en tiempo real con la tabla financiera principal</div>
+                        </div>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btn-refrescar-dashboard">
+                            <i data-lucide="refresh-cw"></i> Actualizar
+                        </button>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Comprobante</th>
+                                    <th>Fecha</th>
+                                    <th>Operación</th>
+                                    <th>Cuenta Origen</th>
+                                    <th>Concepto</th>
+                                    <th class="num">Monto</th>
+                                    <th>Estado</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbody-ultimas-trx">
+                                <tr><td colspan="7" class="empty-state">Cargando movimientos recientes...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="auth.js"></script>
+    <script src="nav.js"></script>
+    <script>
+        const sesion = window.BancaNav.inicializar('Panel Principal', 'Resumen ejecutivo y actividad bancaria en tiempo real');
+
+        async function cargarDashboard() {
+            try {
+                const [resClientes, resCuentas, resPrestamos, resTrx] = await Promise.all([
+                    window.db.from('clientes').select('id_cliente, estado'),
+                    window.db.from('cuentas_bancarias').select('id_cuenta, saldo_actual, moneda, estado'),
+                    window.db.from('prestamos').select('id_prestamo, saldo_pendiente, estado'),
+                    window.db.from('transacciones_financieras')
+                        .select(`
+                            codigo_comprobante,
+                            fecha_transaccion,
+                            tipo_operacion,
+                            monto,
+                            moneda,
+                            concepto,
+                            estado_pago,
+                            cuenta_origen:cuentas_bancarias!transacciones_financieras_id_cuenta_origen_fkey ( numero_cuenta )
+                        `)
+                        .order('fecha_transaccion', { ascending: false })
+                        .limit(8)
+                ]);
+
+                if (resClientes.error) throw resClientes.error;
+                if (resCuentas.error) throw resCuentas.error;
+                if (resPrestamos.error) throw resPrestamos.error;
+                if (resTrx.error) throw resTrx.error;
+
+                const clientes = resClientes.data || [];
+                const activos = clientes.filter(c => c.estado === 'Activo').length;
+                document.getElementById('kpi-clientes').textContent = activos;
+                document.getElementById('kpi-clientes-sub').textContent = `${clientes.length} clientes registrados en total`;
+
+                const cuentas = resCuentas.data || [];
+                const cuentasBob = cuentas.filter(c => c.moneda === 'BOB');
+                const cuentasUsd = cuentas.filter(c => c.moneda === 'USD');
+                const totalBob = cuentasBob.reduce((acc, c) => acc + Number(c.saldo_actual || 0), 0);
+                const totalUsd = cuentasUsd.reduce((acc, c) => acc + Number(c.saldo_actual || 0), 0);
+
+                document.getElementById('kpi-capital-bob').textContent = window.BancaUI.formatoMoneda(totalBob, 'BOB');
+                document.getElementById('kpi-cuentas-bob').textContent = `${cuentasBob.filter(c => c.estado === 'Activa').length} cuentas activas de ${cuentasBob.length}`;
+
+                document.getElementById('kpi-capital-usd').textContent = window.BancaUI.formatoMoneda(totalUsd, 'USD');
+                document.getElementById('kpi-cuentas-usd').textContent = `${cuentasUsd.filter(c => c.estado === 'Activa').length} cuentas activas de ${cuentasUsd.length}`;
+
+                const prestamos = resPrestamos.data || [];
+                const saldoCartera = prestamos
+                    .filter(p => p.estado !== 'Pagado')
+                    .reduce((acc, p) => acc + Number(p.saldo_pendiente || 0), 0);
+                const enMora = prestamos.filter(p => p.estado === 'En Mora').length;
+                document.getElementById('kpi-cartera').textContent = window.BancaUI.formatoMoneda(saldoCartera, 'BOB');
+                document.getElementById('kpi-prestamos-sub').textContent = `${prestamos.length} créditos totales (${enMora} en mora)`;
+
+                const tbody = document.getElementById('tbody-ultimas-trx');
+                const filas = resTrx.data || [];
+                if (filas.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No existen transacciones registradas todavía.</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = filas.map(tx => {
+                    const esEntrada = tx.tipo_operacion === 'Depósito';
+                    const claseMonto = esEntrada ? 'amount-positive' : 'amount-negative';
+                    const signo = esEntrada ? '+' : '-';
+                    return `
+                        <tr>
+                            <td class="mono"><strong>${window.BancaUI.esc(tx.codigo_comprobante)}</strong></td>
+                            <td>${window.BancaUI.formatoFechaHora(tx.fecha_transaccion)}</td>
+                            <td><span class="badge badge-primary">${window.BancaUI.esc(tx.tipo_operacion)}</span></td>
+                            <td class="mono">${window.BancaUI.esc(tx.cuenta_origen?.numero_cuenta || '—')}</td>
+                            <td>${window.BancaUI.esc(tx.concepto)}</td>
+                            <td class="num ${claseMonto}">${signo} ${window.BancaUI.formatoMoneda(tx.monto, tx.moneda)}</td>
+                            <td>${window.BancaUI.badgeEstado(tx.estado_pago)}</td>
+                        </tr>
+                    `;
+                }).join('');
+            } catch (err) {
+                window.BancaUI.mostrarToast(window.BancaUI.traducirErrorSQL(err), 'error');
+            }
+        }
+
+        document.getElementById('btn-refrescar-dashboard').addEventListener('click', cargarDashboard);
+        if (sesion) cargarDashboard();
+    </script>
+</body>
+</html>

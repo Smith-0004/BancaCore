@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reporte Patrimonial de Clientes · BancaCore</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <aside id="sidebar-root" class="sidebar"></aside>
+        <div class="app-main">
+            <header id="topbar-root" class="topbar"></header>
+            <main class="page-content">
+                <section class="kpi-grid">
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Clientes Evaluados</span>
+                            <div class="kpi-icon"><i data-lucide="users"></i></div>
+                        </div>
+                        <div class="kpi-value" id="kpi-clientes">—</div>
+                        <div class="kpi-sub" id="kpi-cuentas-total">Cuentas totales vinculadas</div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Saldos Acumulados</span>
+                            <div class="kpi-icon"><i data-lucide="piggy-bank"></i></div>
+                        </div>
+                        <div class="kpi-value amount-positive" id="kpi-saldos">—</div>
+                        <div class="kpi-sub">Liquidez total en cuentas</div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Deuda Vigente en Préstamos</span>
+                            <div class="kpi-icon"><i data-lucide="landmark"></i></div>
+                        </div>
+                        <div class="kpi-value amount-negative" id="kpi-deuda">—</div>
+                        <div class="kpi-sub">Saldo pendiente de créditos activos</div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Patrimonio Neto Consolidado</span>
+                            <div class="kpi-icon"><i data-lucide="scale"></i></div>
+                        </div>
+                        <div class="kpi-value" id="kpi-patrimonio">—</div>
+                        <div class="kpi-sub" id="kpi-operaciones">Saldo acumulado menos deuda</div>
+                    </article>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div>
+                            <div class="card-title"><i data-lucide="pie-chart"></i> Balance Patrimonial por Cliente (Saldos vs. Deuda Vigente vs. Patrimonio Neto)</div>
+                            <div class="card-subtitle">Fuente SQL: <code>v_reporte_patrimonio_clientes</code> (5 tablas cruzadas con JOIN + GROUP BY)</div>
+                        </div>
+                        <button type="button" id="btn-refrescar" class="btn btn-secondary btn-sm">
+                            <i data-lucide="refresh-cw"></i> Actualizar Reporte
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-container">
+                            <canvas id="grafico-clientes"></canvas>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div class="card-title"><i data-lucide="table"></i> Consolidado Patrimonial y Actividad por Cliente</div>
+                        <div class="toolbar">
+                            <div class="search-box">
+                                <i data-lucide="search"></i>
+                                <input type="text" id="buscar" class="form-control" placeholder="Buscar por nombre, CI/NIT o tipo de cuenta...">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>CI / NIT</th>
+                                    <th>Cliente</th>
+                                    <th>Estado</th>
+                                    <th class="num">Cuentas</th>
+                                    <th>Productos Contratados</th>
+                                    <th class="num">Saldo Acumulado</th>
+                                    <th class="num">Operaciones</th>
+                                    <th class="num">Volumen Operado</th>
+                                    <th class="num">Deuda Vigente</th>
+                                    <th class="num">Patrimonio Neto</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbody-reporte">
+                                <tr><td colspan="10" class="empty-state">Ejecutando consulta patrimonial en Supabase...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="auth.js"></script>
+    <script src="nav.js"></script>
+    <script>
+        const sesion = window.BancaNav.inicializar(
+            'Reporte 2: Consolidado Patrimonial de Clientes',
+            'Cruce relacional de clientes, cuentas, tipos de cuenta, transacciones y préstamos'
+        );
+
+        let datos = [];
+        let chartInstance = null;
+
+        const tbody = document.getElementById('tbody-reporte');
+        const inputBuscar = document.getElementById('buscar');
+
+        function renderKPIs(lista) {
+            const totalCuentas = lista.reduce((a, r) => a + Number(r.cantidad_cuentas || 0), 0);
+            const totalSaldos = lista.reduce((a, r) => a + Number(r.saldo_total_acumulado || 0), 0);
+            const totalDeuda = lista.reduce((a, r) => a + Number(r.deuda_vigente_prestamos || 0), 0);
+            const totalPatrimonio = lista.reduce((a, r) => a + Number(r.patrimonio_neto_estimado || 0), 0);
+            const totalOps = lista.reduce((a, r) => a + Number(r.total_operaciones || 0), 0);
+
+            document.getElementById('kpi-clientes').textContent = lista.length;
+            document.getElementById('kpi-cuentas-total').textContent = `${totalCuentas} cuentas bancarias abiertas`;
+            document.getElementById('kpi-saldos').textContent = BancaUI.formatoMoneda(totalSaldos, 'BOB');
+            document.getElementById('kpi-deuda').textContent = BancaUI.formatoMoneda(totalDeuda, 'BOB');
+            document.getElementById('kpi-patrimonio').textContent = BancaUI.formatoMoneda(totalPatrimonio, 'BOB');
+            document.getElementById('kpi-operaciones').textContent = `${totalOps} operaciones transaccionales registradas`;
+        }
+
+        function renderGrafico(lista) {
+            const ctx = document.getElementById('grafico-clientes').getContext('2d');
+            if (chartInstance) chartInstance.destroy();
+
+            chartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: lista.map(r => r.nombre_completo.split(' ').slice(0, 2).join(' ')),
+                    datasets: [
+                        {
+                            label: 'Saldo Acumulado',
+                            data: lista.map(r => Number(r.saldo_total_acumulado || 0)),
+                            backgroundColor: '#0F2942',
+                            borderRadius: 4,
+                            maxBarThickness: 36
+                        },
+                        {
+                            label: 'Deuda en Préstamos',
+                            data: lista.map(r => Number(r.deuda_vigente_prestamos || 0)),
+                            backgroundColor: '#B91C1C',
+                            borderRadius: 4,
+                            maxBarThickness: 36
+                        },
+                        {
+                            label: 'Patrimonio Neto Estimado',
+                            data: lista.map(r => Number(r.patrimonio_neto_estimado || 0)),
+                            backgroundColor: '#047857',
+                            borderRadius: 4,
+                            maxBarThickness: 36
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: { font: { family: 'Inter', size: 12 }, color: '#334155', boxWidth: 12 }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: (context) => `${context.dataset.label}: ${BancaUI.formatoMoneda(context.parsed.y, 'BOB')}`
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            grid: { color: '#E2E8F0' },
+                            ticks: {
+                                color: '#475569',
+                                font: { family: 'Inter', size: 11 },
+                                callback: (v) => 'Bs. ' + Number(v).toLocaleString('es-BO')
+                            }
+                        },
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: '#334155', font: { family: 'Inter', size: 11.5 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderTabla(lista) {
+            if (!lista.length) {
+                tbody.innerHTML = '<tr><td colspan="10" class="empty-state">No existen clientes coincidentes.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = lista.map(r => {
+                const pat = Number(r.patrimonio_neto_estimado || 0);
+                const clasePat = pat >= 0 ? 'amount-positive' : 'amount-negative';
+                return `
+                    <tr>
+                        <td class="mono"><strong>${BancaUI.esc(r.ci_nit)}</strong></td>
+                        <td><strong>${BancaUI.esc(r.nombre_completo)}</strong></td>
+                        <td>${BancaUI.badgeEstado(r.estado_cliente)}</td>
+                        <td class="num"><span class="badge badge-primary">${r.cantidad_cuentas}</span></td>
+                        <td style="font-size:12.5px;color:var(--text-secondary);max-width:240px;">${BancaUI.esc(r.tipos_cuenta)}</td>
+                        <td class="num">${BancaUI.formatoMoneda(r.saldo_total_acumulado, 'BOB')}</td>
+                        <td class="num">${r.total_operaciones}</td>
+                        <td class="num">${BancaUI.formatoMoneda(r.volumen_operado, 'BOB')}</td>
+                        <td class="num amount-negative">${BancaUI.formatoMoneda(r.deuda_vigente_prestamos, 'BOB')}</td>
+                        <td class="num ${clasePat}"><strong>${BancaUI.formatoMoneda(pat, 'BOB')}</strong></td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function filtrar() {
+            const q = inputBuscar.value.trim().toLowerCase();
+            renderTabla(datos.filter(r =>
+                `${r.ci_nit} ${r.nombre_completo} ${r.tipos_cuenta} ${r.estado_cliente}`.toLowerCase().includes(q)
+            ));
+        }
+
+        async function cargarReporte() {
+            const { data, error } = await db.from('v_reporte_patrimonio_clientes').select('*');
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            datos = data || [];
+            renderKPIs(datos);
+            renderGrafico(datos);
+            filtrar();
+        }
+
+        inputBuscar.addEventListener('input', filtrar);
+        document.getElementById('btn-refrescar').addEventListener('click', cargarReporte);
+        if (sesion) cargarReporte();
+    </script>
+</body>
+</html>

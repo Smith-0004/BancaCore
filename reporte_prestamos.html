@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reporte de Cartera de Préstamos · BancaCore</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <aside id="sidebar-root" class="sidebar"></aside>
+        <div class="app-main">
+            <header id="topbar-root" class="topbar"></header>
+            <main class="page-content">
+                <section class="kpi-grid">
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Total Cartera Desembolsada</span>
+                            <div class="kpi-icon"><i data-lucide="landmark"></i></div>
+                        </div>
+                        <div class="kpi-value" id="kpi-colocado">—</div>
+                        <div class="kpi-sub" id="kpi-creditos-count">Créditos totales en cartera</div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Total Recaudado (Cuotas)</span>
+                            <div class="kpi-icon"><i data-lucide="check-circle-2"></i></div>
+                        </div>
+                        <div class="kpi-value amount-positive" id="kpi-recaudado">—</div>
+                        <div class="kpi-sub" id="kpi-cuotas-count">Pagos aplicados y conciliados</div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Saldo Pendiente de Cobro</span>
+                            <div class="kpi-icon"><i data-lucide="alert-circle"></i></div>
+                        </div>
+                        <div class="kpi-value amount-negative" id="kpi-pendiente">—</div>
+                        <div class="kpi-sub" id="kpi-mora-count">Créditos en mora</div>
+                    </article>
+
+                    <article class="kpi-card">
+                        <div class="kpi-header">
+                            <span>Índice Global de Recuperación</span>
+                            <div class="kpi-icon"><i data-lucide="trending-up"></i></div>
+                        </div>
+                        <div class="kpi-value" id="kpi-recuperacion">—</div>
+                        <div class="kpi-sub">Recaudado sobre capital aprobado</div>
+                    </article>
+                </section>
+
+                <section class="grid-2" style="margin-bottom: 22px;">
+                    <div class="card" style="margin-bottom: 0;">
+                        <div class="card-header">
+                            <div>
+                                <div class="card-title"><i data-lucide="bar-chart-2"></i> Recaudación vs. Saldo Pendiente por Crédito</div>
+                                <div class="card-subtitle">Fuente SQL: <code>v_reporte_cartera_prestamos</code> (6 tablas cruzadas)</div>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="grafico-barras-prestamos"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card" style="margin-bottom: 0;">
+                        <div class="card-header">
+                            <div>
+                                <div class="card-title"><i data-lucide="pie-chart"></i> Distribución de Cartera por Estado</div>
+                                <div class="card-subtitle">Proporción de capital aprobado según situación crediticia</div>
+                            </div>
+                            <button type="button" id="btn-refrescar" class="btn btn-secondary btn-sm">
+                                <i data-lucide="refresh-cw"></i> Actualizar
+                            </button>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="grafico-estado-cartera"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div class="card-title"><i data-lucide="file-spreadsheet"></i> Detalle de Recuperación de Cartera por Préstamo y Oficial</div>
+                        <div class="toolbar">
+                            <div class="search-box">
+                                <i data-lucide="search"></i>
+                                <input type="text" id="buscar" class="form-control" placeholder="Filtrar por código, cliente, oficial, sucursal o estado...">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Código</th>
+                                    <th>Cliente</th>
+                                    <th>Oficial / Sucursal</th>
+                                    <th class="num">Monto Aprobado</th>
+                                    <th class="num">Cuotas Pagadas</th>
+                                    <th class="num">Total Recaudado</th>
+                                    <th class="num">Saldo Pendiente</th>
+                                    <th class="num">Recuperación</th>
+                                    <th>Estado</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbody-reporte">
+                                <tr><td colspan="9" class="empty-state">Ejecutando consulta de cartera en Supabase...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="auth.js"></script>
+    <script src="nav.js"></script>
+    <script>
+        const sesion = window.BancaNav.inicializar(
+            'Reporte 3: Cartera de Préstamos y Recuperación',
+            'Análisis SQL JOIN + GROUP BY de préstamos, clientes, oficiales, sucursales, pagos y transacciones'
+        );
+
+        let datos = [];
+        let chartBarras = null;
+        let chartDona = null;
+
+        const tbody = document.getElementById('tbody-reporte');
+        const inputBuscar = document.getElementById('buscar');
+
+        function renderKPIs(lista) {
+            const totalColocado = lista.reduce((a, r) => a + Number(r.monto_aprobado || 0), 0);
+            const totalRecaudado = lista.reduce((a, r) => a + Number(r.total_recaudado || 0), 0);
+            const totalPendiente = lista.reduce((a, r) => a + Number(r.saldo_pendiente || 0), 0);
+            const totalCuotas = lista.reduce((a, r) => a + Number(r.cuotas_pagadas || 0), 0);
+            const enMora = lista.filter(r => r.estado_prestamo === 'En Mora').length;
+            const indice = totalColocado > 0 ? (totalRecaudado / totalColocado) * 100 : 0;
+
+            document.getElementById('kpi-colocado').textContent = BancaUI.formatoMoneda(totalColocado, 'BOB');
+            document.getElementById('kpi-creditos-count').textContent = `${lista.length} préstamos registrados`;
+            document.getElementById('kpi-recaudado').textContent = BancaUI.formatoMoneda(totalRecaudado, 'BOB');
+            document.getElementById('kpi-cuotas-count').textContent = `${totalCuotas} cuotas recaudadas`;
+            document.getElementById('kpi-pendiente').textContent = BancaUI.formatoMoneda(totalPendiente, 'BOB');
+            document.getElementById('kpi-mora-count').textContent = `${enMora} préstamo(s) en situación de mora`;
+            document.getElementById('kpi-recuperacion').textContent = `${indice.toFixed(2)}%`;
+        }
+
+        function renderGraficos(lista) {
+            const ctxBar = document.getElementById('grafico-barras-prestamos').getContext('2d');
+            if (chartBarras) chartBarras.destroy();
+
+            chartBarras = new Chart(ctxBar, {
+                type: 'bar',
+                data: {
+                    labels: lista.map(r => r.codigo_prestamo),
+                    datasets: [
+                        {
+                            label: 'Total Recaudado',
+                            data: lista.map(r => Number(r.total_recaudado || 0)),
+                            backgroundColor: '#047857',
+                            borderRadius: 4,
+                            maxBarThickness: 38
+                        },
+                        {
+                            label: 'Saldo Pendiente',
+                            data: lista.map(r => Number(r.saldo_pendiente || 0)),
+                            backgroundColor: '#0F2942',
+                            borderRadius: 4,
+                            maxBarThickness: 38
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: { font: { family: 'Inter', size: 12 }, color: '#334155', boxWidth: 12 }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: (context) => `${context.dataset.label}: ${BancaUI.formatoMoneda(context.parsed.y, 'BOB')}`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: { stacked: true, grid: { display: false }, ticks: { color: '#334155', font: { family: 'Inter', size: 11.5 } } },
+                        y: {
+                            stacked: true,
+                            beginAtZero: true,
+                            grid: { color: '#E2E8F0' },
+                            ticks: {
+                                color: '#475569',
+                                font: { family: 'Inter', size: 11 },
+                                callback: (v) => 'Bs. ' + Number(v).toLocaleString('es-BO')
+                            }
+                        }
+                    }
+                }
+            });
+
+            const agrupado = { Vigente: 0, Pagado: 0, 'En Mora': 0 };
+            lista.forEach(r => {
+                const est = r.estado_prestamo;
+                agrupado[est] = (agrupado[est] || 0) + Number(r.monto_aprobado || 0);
+            });
+
+            const ctxDona = document.getElementById('grafico-estado-cartera').getContext('2d');
+            if (chartDona) chartDona.destroy();
+
+            chartDona = new Chart(ctxDona, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Vigente', 'Pagado', 'En Mora'],
+                    datasets: [{
+                        data: [agrupado['Vigente'], agrupado['Pagado'], agrupado['En Mora']],
+                        backgroundColor: ['#1D4ED8', '#047857', '#B91C1C'],
+                        borderWidth: 2,
+                        borderColor: '#FFFFFF'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '62%',
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: { font: { family: 'Inter', size: 12 }, color: '#334155', padding: 16 }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: (context) => `${context.label}: ${BancaUI.formatoMoneda(context.parsed, 'BOB')}`
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderTabla(lista) {
+            if (!lista.length) {
+                tbody.innerHTML = '<tr><td colspan="9" class="empty-state">No se encontraron créditos en cartera.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = lista.map(r => {
+                const pct = Number(r.porcentaje_recuperacion || 0);
+                return `
+                    <tr>
+                        <td class="mono"><strong>${BancaUI.esc(r.codigo_prestamo)}</strong><br><span style="font-size:11.5px;color:var(--text-muted)">${BancaUI.formatoFecha(r.fecha_desembolso)}</span></td>
+                        <td><strong>${BancaUI.esc(r.nombre_cliente)}</strong><br><span class="mono" style="font-size:11.5px;color:var(--text-muted)">${BancaUI.esc(r.ci_nit)}</span></td>
+                        <td>${BancaUI.esc(r.oficial_aprobador)}<br><span style="font-size:12px;color:var(--text-muted)">${BancaUI.esc(r.sucursal_nombre)}</span></td>
+                        <td class="num">${BancaUI.formatoMoneda(r.monto_aprobado, 'BOB')}</td>
+                        <td class="num"><span class="badge badge-primary">${r.cuotas_pagadas} / ${r.plazo_meses}</span></td>
+                        <td class="num amount-positive">${BancaUI.formatoMoneda(r.total_recaudado, 'BOB')}</td>
+                        <td class="num"><strong>${BancaUI.formatoMoneda(r.saldo_pendiente, 'BOB')}</strong></td>
+                        <td class="num">
+                            <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;">
+                                <div style="width:68px;height:6px;background:#E2E8F0;border-radius:99px;overflow:hidden;">
+                                    <div style="width:${Math.min(pct, 100)}%;height:100%;background:${pct >= 100 ? '#047857' : '#1D4ED8'};"></div>
+                                </div>
+                                <strong>${pct.toFixed(1)}%</strong>
+                            </div>
+                        </td>
+                        <td>${BancaUI.badgeEstado(r.estado_prestamo)}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function filtrar() {
+            const q = inputBuscar.value.trim().toLowerCase();
+            renderTabla(datos.filter(r =>
+                `${r.codigo_prestamo} ${r.nombre_cliente} ${r.ci_nit} ${r.oficial_aprobador} ${r.sucursal_nombre} ${r.estado_prestamo}`.toLowerCase().includes(q)
+            ));
+        }
+
+        async function cargarReporte() {
+            const { data, error } = await db.from('v_reporte_cartera_prestamos').select('*');
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            datos = data || [];
+            renderKPIs(datos);
+            renderGraficos(datos);
+            filtrar();
+        }
+
+        inputBuscar.addEventListener('input', filtrar);
+        document.getElementById('btn-refrescar').addEventListener('click', cargarReporte);
+        if (sesion) cargarReporte();
+    </script>
+</body>
+</html>

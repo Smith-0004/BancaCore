@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cuentas Bancarias · BancaCore</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <aside id="sidebar-root" class="sidebar"></aside>
+        <div class="app-main">
+            <header id="topbar-root" class="topbar"></header>
+            <main class="page-content">
+                <section class="card">
+                    <div class="card-header">
+                        <div>
+                            <div class="card-title"><i data-lucide="wallet"></i> <span id="form-titulo">Apertura de Cuenta Bancaria</span></div>
+                            <div class="card-subtitle">Tabla operativa vinculada directamente a transacciones, tarjetas y préstamos</div>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <form id="form-cuenta">
+                            <input type="hidden" id="id_cuenta">
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label class="form-label" for="numero_cuenta">Número de Cuenta *</label>
+                                    <input type="text" id="numero_cuenta" class="form-control mono" placeholder="ej. 1000-0101-0009" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="id_cliente">Cliente Titular *</label>
+                                    <select id="id_cliente" class="form-select" required></select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="id_tipo_cuenta">Tipo de Cuenta *</label>
+                                    <select id="id_tipo_cuenta" class="form-select" required></select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="id_sucursal">Sucursal de Apertura *</label>
+                                    <select id="id_sucursal" class="form-select" required></select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="moneda">Moneda *</label>
+                                    <select id="moneda" class="form-select" required>
+                                        <option value="BOB">BOB</option>
+                                        <option value="USD">USD</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="saldo_actual">Saldo Inicial / Actual *</label>
+                                    <input type="number" id="saldo_actual" class="form-control" step="0.01" min="0" value="0.00" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="estado">Estado Operativo *</label>
+                                    <select id="estado" class="form-select" required>
+                                        <option value="Activa">Activa</option>
+                                        <option value="Bloqueada">Bloqueada</option>
+                                        <option value="Cerrada">Cerrada</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="fecha_apertura">Fecha de Apertura *</label>
+                                    <input type="date" id="fecha_apertura" class="form-control" required>
+                                </div>
+                            </div>
+                            <div class="form-actions">
+                                <button type="button" id="btn-cancelar" class="btn btn-secondary" style="display:none;">Cancelar Edición</button>
+                                <button type="submit" class="btn btn-primary"><i data-lucide="save"></i> Guardar Cuenta</button>
+                            </div>
+                        </form>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div class="card-title"><i data-lucide="list"></i> Cuentas Registradas y Saldos en Vivo</div>
+                        <div class="toolbar">
+                            <div class="search-box">
+                                <i data-lucide="search"></i>
+                                <input type="text" id="buscar" class="form-control" placeholder="Buscar por N° cuenta, titular, sucursal o estado...">
+                            </div>
+                            <button type="button" id="btn-refrescar" class="btn btn-secondary btn-sm"><i data-lucide="refresh-cw"></i> Actualizar</button>
+                        </div>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Número de Cuenta</th>
+                                    <th>Titular</th>
+                                    <th>Tipo de Cuenta</th>
+                                    <th>Sucursal</th>
+                                    <th class="num">Saldo Actual</th>
+                                    <th>Estado</th>
+                                    <th>Apertura</th>
+                                    <th class="num">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbody-datos">
+                                <tr><td colspan="8" class="empty-state">Cargando cuentas bancarias...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="auth.js"></script>
+    <script src="nav.js"></script>
+    <script>
+        const sesion = window.BancaNav.inicializar('Cuentas Bancarias', 'Apertura, control de saldos y administración de estados');
+        let registros = [];
+        let tiposCuenta = [];
+
+        const form = document.getElementById('form-cuenta');
+        const idInput = document.getElementById('id_cuenta');
+        const btnCancelar = document.getElementById('btn-cancelar');
+        const formTitulo = document.getElementById('form-titulo');
+        const tbody = document.getElementById('tbody-datos');
+        const inputBuscar = document.getElementById('buscar');
+        const selTipo = document.getElementById('id_tipo_cuenta');
+        const selMoneda = document.getElementById('moneda');
+        const fechaInput = document.getElementById('fecha_apertura');
+
+        function hoyISO() { return new Date().toISOString().slice(0, 10); }
+
+        function limpiarFormulario() {
+            form.reset();
+            idInput.value = '';
+            fechaInput.value = hoyISO();
+            document.getElementById('saldo_actual').value = '0.00';
+            formTitulo.textContent = 'Apertura de Cuenta Bancaria';
+            btnCancelar.style.display = 'none';
+        }
+
+        async function cargarCatalogos() {
+            const [resCli, resTip, resSuc] = await Promise.all([
+                db.from('clientes').select('id_cliente, ci_nit, nombres, apellidos').order('nombres'),
+                db.from('tipos_cuenta').select('id_tipo_cuenta, nombre, moneda, monto_minimo_apertura').order('nombre'),
+                db.from('sucursales').select('id_sucursal, nombre, ciudad').order('nombre')
+            ]);
+            if (resCli.error || resTip.error || resSuc.error) {
+                return BancaUI.mostrarToast('Error cargando catálogos relacionados.', 'error');
+            }
+            tiposCuenta = resTip.data || [];
+            document.getElementById('id_cliente').innerHTML = '<option value="">Seleccione cliente...</option>' +
+                (resCli.data || []).map(c => `<option value="${c.id_cliente}">${BancaUI.esc(c.nombres)} ${BancaUI.esc(c.apellidos)} (${BancaUI.esc(c.ci_nit)})</option>`).join('');
+            selTipo.innerHTML = '<option value="">Seleccione tipo...</option>' +
+                tiposCuenta.map(t => `<option value="${t.id_tipo_cuenta}">${BancaUI.esc(t.nombre)} [${BancaUI.esc(t.moneda)}]</option>`).join('');
+            document.getElementById('id_sucursal').innerHTML = '<option value="">Seleccione sucursal...</option>' +
+                (resSuc.data || []).map(s => `<option value="${s.id_sucursal}">${BancaUI.esc(s.nombre)} (${BancaUI.esc(s.ciudad)})</option>`).join('');
+        }
+
+        selTipo.addEventListener('change', () => {
+            const t = tiposCuenta.find(x => x.id_tipo_cuenta === Number(selTipo.value));
+            if (t) selMoneda.value = t.moneda;
+        });
+
+        function renderTabla(lista) {
+            if (!lista.length) {
+                tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No existen cuentas bancarias.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = lista.map(c => `
+                <tr>
+                    <td class="mono"><strong>${BancaUI.esc(c.numero_cuenta)}</strong></td>
+                    <td>${BancaUI.esc(c.clientes ? `${c.clientes.nombres} ${c.clientes.apellidos}` : '—')}<br><span class="mono" style="font-size:11.5px;color:var(--text-muted)">${BancaUI.esc(c.clientes?.ci_nit || '')}</span></td>
+                    <td>${BancaUI.esc(c.tipos_cuenta?.nombre || '—')}</td>
+                    <td>${BancaUI.esc(c.sucursales?.nombre || '—')}</td>
+                    <td class="num"><strong>${BancaUI.formatoMoneda(c.saldo_actual, c.moneda)}</strong></td>
+                    <td>${BancaUI.badgeEstado(c.estado)}</td>
+                    <td>${BancaUI.formatoFecha(c.fecha_apertura)}</td>
+                    <td>
+                        <div class="actions-cell">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="editarRegistro(${c.id_cuenta})">Editar</button>
+                            <button type="button" class="btn btn-danger-outline btn-sm" onclick="eliminarRegistro(${c.id_cuenta})">Eliminar</button>
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        async function cargarDatos() {
+            const { data, error } = await db
+                .from('cuentas_bancarias')
+                .select('*, clientes ( nombres, apellidos, ci_nit ), tipos_cuenta ( nombre ), sucursales ( nombre )')
+                .order('id_cuenta', { ascending: false });
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            registros = data || [];
+            filtrar();
+        }
+
+        function filtrar() {
+            const q = inputBuscar.value.trim().toLowerCase();
+            renderTabla(registros.filter(r =>
+                `${r.numero_cuenta} ${r.clientes?.nombres || ''} ${r.clientes?.apellidos || ''} ${r.sucursales?.nombre || ''} ${r.moneda} ${r.estado}`.toLowerCase().includes(q)
+            ));
+        }
+
+        window.editarRegistro = function(id) {
+            const r = registros.find(x => x.id_cuenta === id);
+            if (!r) return;
+            idInput.value = r.id_cuenta;
+            document.getElementById('numero_cuenta').value = r.numero_cuenta;
+            document.getElementById('id_cliente').value = r.id_cliente;
+            selTipo.value = r.id_tipo_cuenta;
+            document.getElementById('id_sucursal').value = r.id_sucursal;
+            selMoneda.value = r.moneda;
+            document.getElementById('saldo_actual').value = r.saldo_actual;
+            document.getElementById('estado').value = r.estado;
+            fechaInput.value = String(r.fecha_apertura).slice(0, 10);
+            formTitulo.textContent = `Editando Cuenta: ${r.numero_cuenta}`;
+            btnCancelar.style.display = 'inline-flex';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        window.eliminarRegistro = async function(id) {
+            if (!confirm('¿Eliminar esta cuenta bancaria? Si tiene transacciones, tarjetas o préstamos asociados, será bloqueada por integridad referencial.')) return;
+            const { error } = await db.from('cuentas_bancarias').delete().eq('id_cuenta', id);
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            BancaUI.mostrarToast('Cuenta eliminada.', 'success');
+            if (Number(idInput.value) === id) limpiarFormulario();
+            cargarDatos();
+        };
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                numero_cuenta: document.getElementById('numero_cuenta').value.trim(),
+                id_cliente: Number(document.getElementById('id_cliente').value),
+                id_tipo_cuenta: Number(selTipo.value),
+                id_sucursal: Number(document.getElementById('id_sucursal').value),
+                moneda: selMoneda.value,
+                saldo_actual: Number(document.getElementById('saldo_actual').value),
+                estado: document.getElementById('estado').value,
+                fecha_apertura: fechaInput.value
+            };
+            const id = idInput.value;
+            const res = id
+                ? await db.from('cuentas_bancarias').update(payload).eq('id_cuenta', Number(id))
+                : await db.from('cuentas_bancarias').insert([payload]);
+            if (res.error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(res.error), 'error');
+            BancaUI.mostrarToast(id ? 'Cuenta actualizada.' : 'Cuenta aperturada correctamente.', 'success');
+            limpiarFormulario();
+            cargarDatos();
+        });
+
+        btnCancelar.addEventListener('click', limpiarFormulario);
+        inputBuscar.addEventListener('input', filtrar);
+        document.getElementById('btn-refrescar').addEventListener('click', cargarDatos);
+        if (sesion) {
+            fechaInput.value = hoyISO();
+            cargarCatalogos().then(cargarDatos);
+        }
+    </script>
+</body>
+</html>

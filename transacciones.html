@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Transacciones Financieras · BancaCore</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <aside id="sidebar-root" class="sidebar"></aside>
+        <div class="app-main">
+            <header id="topbar-root" class="topbar"></header>
+            <main class="page-content">
+                <section class="grid-split" style="margin-bottom: 22px;">
+                    <div class="card" style="margin-bottom: 0;">
+                        <div class="card-header">
+                            <div>
+                                <div class="card-title"><i data-lucide="arrow-left-right"></i> Ejecutar Movimiento Bancario (RPC Atómico)</div>
+                                <div class="card-subtitle">Invoca <code>registrar_movimiento_bancario</code> con bloqueo <code>FOR UPDATE</code> y control <code>COMMIT / ROLLBACK</code></div>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <form id="form-transaccion" novalidate>
+                                <div class="form-grid">
+                                    <div class="form-group">
+                                        <label class="form-label" for="tipo_operacion">Tipo de Operación *</label>
+                                        <select id="tipo_operacion" class="form-select">
+                                            <option value="Depósito">Depósito (Crédito)</option>
+                                            <option value="Retiro">Retiro (Débito)</option>
+                                            <option value="Transferencia">Transferencia entre Cuentas</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label" for="monto">Monto *</label>
+                                        <input type="number" id="monto" class="form-control num" step="0.01" placeholder="0.00">
+                                    </div>
+                                    <div class="form-group full">
+                                        <label class="form-label" for="id_cuenta_origen">Cuenta Origen *</label>
+                                        <select id="id_cuenta_origen" class="form-select"></select>
+                                    </div>
+                                    <div class="form-group full" id="grupo-destino" style="display:none;">
+                                        <label class="form-label" for="id_cuenta_destino">Cuenta Destino (Transferencia) *</label>
+                                        <select id="id_cuenta_destino" class="form-select"></select>
+                                    </div>
+                                    <div class="form-group full">
+                                        <label class="form-label" for="concepto">Concepto / Glosa Financiera *</label>
+                                        <input type="text" id="concepto" class="form-control" placeholder="ej. Depósito en efectivo ventanilla central">
+                                    </div>
+                                </div>
+
+                                <div class="demo-rollback-bar">
+                                    <button type="button" id="btn-demo-fondos" class="btn btn-warning-outline btn-sm">
+                                        <i data-lucide="shield-alert"></i> Probar Rollback (Fondos Insuficientes)
+                                    </button>
+                                    <button type="button" id="btn-demo-invalido" class="btn btn-danger-outline btn-sm">
+                                        <i data-lucide="x-circle"></i> Probar Rollback (Monto Inválido)
+                                    </button>
+                                </div>
+
+                                <div class="form-actions">
+                                    <button type="reset" class="btn btn-secondary">Limpiar</button>
+                                    <button type="submit" id="btn-ejecutar" class="btn btn-primary">
+                                        <i data-lucide="check-circle-2"></i> Ejecutar Transacción Atómica
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <div id="panel-estado-tx" class="tx-status-panel">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                            <div class="card-title"><i data-lucide="activity"></i> Estado de Transacción en Vivo</div>
+                            <span id="tx-badge" class="badge badge-neutral">EN ESPERA</span>
+                        </div>
+                        <p id="tx-mensaje" style="margin-top:10px;font-size:13px;color:var(--text-secondary);">
+                            Ejecute un depósito, retiro, transferencia o un escenario de prueba para observar la respuesta atómica directa desde PostgreSQL.
+                        </p>
+                        <div id="tx-detalles" class="tx-detail-list" style="display:none;"></div>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div>
+                            <div class="card-title"><i data-lucide="list"></i> Historial de Transacciones Financieras</div>
+                            <div class="card-subtitle">Registro auditado con saldo anterior y posterior en la tabla <code>transacciones_financieras</code></div>
+                        </div>
+                        <div class="toolbar">
+                            <div class="search-box">
+                                <i data-lucide="search"></i>
+                                <input type="text" id="buscar" class="form-control" placeholder="Buscar por comprobante, cuenta, operación o concepto...">
+                            </div>
+                            <button type="button" id="btn-refrescar" class="btn btn-secondary btn-sm"><i data-lucide="refresh-cw"></i> Actualizar</button>
+                        </div>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Comprobante</th>
+                                    <th>Fecha</th>
+                                    <th>Operación</th>
+                                    <th>Cuenta Origen / Destino</th>
+                                    <th>Operador</th>
+                                    <th>Concepto</th>
+                                    <th class="num">Saldo Ant.</th>
+                                    <th class="num">Monto</th>
+                                    <th class="num">Saldo Post.</th>
+                                    <th>Estado</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbody-datos">
+                                <tr><td colspan="10" class="empty-state">Cargando movimientos financieros...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="auth.js"></script>
+    <script src="nav.js"></script>
+    <script>
+        const sesion = window.BancaNav.inicializar('Transacciones Financieras', 'Operaciones atómicas COMMIT / ROLLBACK sobre cuentas bancarias');
+        let cuentas = [];
+        let transacciones = [];
+
+        const form = document.getElementById('form-transaccion');
+        const selTipo = document.getElementById('tipo_operacion');
+        const selOrigen = document.getElementById('id_cuenta_origen');
+        const selDestino = document.getElementById('id_cuenta_destino');
+        const grupoDestino = document.getElementById('grupo-destino');
+        const inputMonto = document.getElementById('monto');
+        const inputConcepto = document.getElementById('concepto');
+        const btnEjecutar = document.getElementById('btn-ejecutar');
+        const panelEstado = document.getElementById('panel-estado-tx');
+        const txBadge = document.getElementById('tx-badge');
+        const txMensaje = document.getElementById('tx-mensaje');
+        const txDetalles = document.getElementById('tx-detalles');
+        const tbody = document.getElementById('tbody-datos');
+        const inputBuscar = document.getElementById('buscar');
+
+        function actualizarVisibilidadDestino() {
+            const esTransf = selTipo.value === 'Transferencia';
+            grupoDestino.style.display = esTransf ? 'flex' : 'none';
+        }
+
+        async function cargarCuentas() {
+            const { data, error } = await db
+                .from('cuentas_bancarias')
+                .select('id_cuenta, numero_cuenta, saldo_actual, moneda, estado, clientes ( nombres, apellidos )')
+                .order('id_cuenta');
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            cuentas = data || [];
+            const prevOrigen = selOrigen.value;
+            const prevDestino = selDestino.value;
+
+            const opciones = '<option value="">Seleccione cuenta bancaria...</option>' +
+                cuentas.map(c => {
+                    const tit = c.clientes ? `${c.clientes.nombres} ${c.clientes.apellidos}` : '';
+                    const est = c.estado !== 'Activa' ? ` [${c.estado.toUpperCase()}]` : '';
+                    return `<option value="${c.id_cuenta}">${BancaUI.esc(c.numero_cuenta)} · ${BancaUI.esc(tit)} · Saldo: ${BancaUI.formatoMoneda(c.saldo_actual, c.moneda)}${est}</option>`;
+                }).join('');
+
+            selOrigen.innerHTML = opciones;
+            selDestino.innerHTML = opciones;
+            if (prevOrigen) selOrigen.value = prevOrigen;
+            if (prevDestino) selDestino.value = prevDestino;
+        }
+
+        function mostrarCommit(res) {
+            panelEstado.className = 'tx-status-panel state-commit';
+            txBadge.className = 'badge badge-success';
+            txBadge.textContent = 'COMMIT CONFIRMADO';
+            txMensaje.textContent = res.mensaje || 'Transacción confirmada atómicamente en base de datos.';
+            txDetalles.style.display = 'flex';
+            txDetalles.innerHTML = `
+                <div class="tx-detail-row"><span>Comprobante generado</span><strong class="mono">${BancaUI.esc(res.codigo_comprobante)}</strong></div>
+                <div class="tx-detail-row"><span>Operación</span><strong>${BancaUI.esc(res.tipo_operacion)}</strong></div>
+                <div class="tx-detail-row"><span>Cuenta Origen</span><strong class="mono">${BancaUI.esc(res.numero_cuenta_origen)}</strong></div>
+                ${res.numero_cuenta_destino ? `<div class="tx-detail-row"><span>Cuenta Destino</span><strong class="mono">${BancaUI.esc(res.numero_cuenta_destino)}</strong></div>` : ''}
+                <div class="tx-detail-row"><span>Saldo Anterior Origen</span><strong>${BancaUI.formatoMoneda(res.saldo_anterior_origen, res.moneda)}</strong></div>
+                <div class="tx-detail-row"><span>Monto Procesado</span><strong>${BancaUI.formatoMoneda(res.monto, res.moneda)}</strong></div>
+                <div class="tx-detail-row"><span>Saldo Posterior Actualizado (BD)</span><strong class="amount-positive">${BancaUI.formatoMoneda(res.saldo_posterior_origen, res.moneda)}</strong></div>
+            `;
+        }
+
+        function mostrarRollback(errorMsg, cuentaOrigenObj) {
+            panelEstado.className = 'tx-status-panel state-rollback';
+            txBadge.className = 'badge badge-danger';
+            txBadge.textContent = 'ROLLBACK EJECUTADO';
+            txMensaje.textContent = errorMsg;
+            txDetalles.style.display = 'flex';
+            txDetalles.innerHTML = `
+                <div class="tx-detail-row"><span>Acción de PostgreSQL</span><strong class="amount-negative">Operación revertida íntegramente</strong></div>
+                <div class="tx-detail-row"><span>Registro en transacciones_financieras</span><strong>0 filas insertadas</strong></div>
+                ${cuentaOrigenObj ? `<div class="tx-detail-row"><span>Saldo verificado en BD (Intacto)</span><strong>${BancaUI.formatoMoneda(cuentaOrigenObj.saldo_actual, cuentaOrigenObj.moneda)}</strong></div>` : ''}
+            `;
+        }
+
+        function renderTabla(lista) {
+            if (!lista.length) {
+                tbody.innerHTML = '<tr><td colspan="10" class="empty-state">No existen transacciones registradas.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = lista.map(tx => {
+                const esEntrada = tx.tipo_operacion === 'Depósito';
+                const dest = tx.cuenta_destino?.numero_cuenta ? `<br><span class="mono" style="font-size:11.5px;color:var(--text-muted)">→ ${BancaUI.esc(tx.cuenta_destino.numero_cuenta)}</span>` : '';
+                return `
+                    <tr>
+                        <td class="mono"><strong>${BancaUI.esc(tx.codigo_comprobante)}</strong></td>
+                        <td>${BancaUI.formatoFechaHora(tx.fecha_transaccion)}</td>
+                        <td><span class="badge badge-primary">${BancaUI.esc(tx.tipo_operacion)}</span></td>
+                        <td><span class="mono">${BancaUI.esc(tx.cuenta_origen?.numero_cuenta || '—')}</span>${dest}</td>
+                        <td>${BancaUI.esc(tx.empleados?.nombre_completo || '—')}</td>
+                        <td>${BancaUI.esc(tx.concepto)}</td>
+                        <td class="num">${BancaUI.formatoMoneda(tx.saldo_anterior_origen, tx.moneda)}</td>
+                        <td class="num ${esEntrada ? 'amount-positive' : 'amount-negative'}">${esEntrada ? '+' : '-'} ${BancaUI.formatoMoneda(tx.monto, tx.moneda)}</td>
+                        <td class="num"><strong>${BancaUI.formatoMoneda(tx.saldo_posterior_origen, tx.moneda)}</strong></td>
+                        <td>${BancaUI.badgeEstado(tx.estado_pago)}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        async function cargarTransacciones() {
+            const { data, error } = await db
+                .from('transacciones_financieras')
+                .select(`
+                    *,
+                    cuenta_origen:cuentas_bancarias!transacciones_financieras_id_cuenta_origen_fkey ( numero_cuenta ),
+                    cuenta_destino:cuentas_bancarias!transacciones_financieras_id_cuenta_destino_fkey ( numero_cuenta ),
+                    empleados ( nombre_completo )
+                `)
+                .order('id_transaccion', { ascending: false });
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            transacciones = data || [];
+            filtrar();
+        }
+
+        function filtrar() {
+            const q = inputBuscar.value.trim().toLowerCase();
+            renderTabla(transacciones.filter(tx =>
+                `${tx.codigo_comprobante} ${tx.tipo_operacion} ${tx.concepto} ${tx.cuenta_origen?.numero_cuenta || ''} ${tx.cuenta_destino?.numero_cuenta || ''} ${tx.empleados?.nombre_completo || ''}`.toLowerCase().includes(q)
+            ));
+        }
+
+        document.getElementById('btn-demo-fondos').addEventListener('click', () => {
+            const cuentaActiva = cuentas.find(c => c.estado === 'Activa') || cuentas[0];
+            if (!cuentaActiva) return;
+            selTipo.value = 'Retiro';
+            actualizarVisibilidadDestino();
+            selOrigen.value = cuentaActiva.id_cuenta;
+            inputMonto.value = (Number(cuentaActiva.saldo_actual) + 50000).toFixed(2);
+            inputConcepto.value = 'Prueba en vivo ROLLBACK: intento de retiro superior al saldo disponible';
+            BancaUI.mostrarToast('Escenario prellenado. Presione "Ejecutar Transacción Atómica" para demostrar el ROLLBACK.', 'warning');
+        });
+
+        document.getElementById('btn-demo-invalido').addEventListener('click', () => {
+            const cuentaActiva = cuentas.find(c => c.estado === 'Activa') || cuentas[0];
+            if (!cuentaActiva) return;
+            selTipo.value = 'Depósito';
+            actualizarVisibilidadDestino();
+            selOrigen.value = cuentaActiva.id_cuenta;
+            inputMonto.value = '-250.00';
+            inputConcepto.value = 'Prueba en vivo ROLLBACK: intento de depósito con monto negativo';
+            BancaUI.mostrarToast('Escenario de monto inválido prellenado. Presione "Ejecutar Transacción Atómica".', 'warning');
+        });
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!selOrigen.value) {
+                return BancaUI.mostrarToast('Seleccione una cuenta origen para ejecutar la operación.', 'warning');
+            }
+
+            const idOrigen = Number(selOrigen.value);
+            const idDestino = selTipo.value === 'Transferencia' && selDestino.value ? Number(selDestino.value) : null;
+            const monto = inputMonto.value === '' ? 0 : Number(inputMonto.value);
+            const concepto = inputConcepto.value.trim();
+
+            btnEjecutar.disabled = true;
+            try {
+                const { data, error } = await db.rpc('registrar_movimiento_bancario', {
+                    p_tipo_operacion: selTipo.value,
+                    p_id_cuenta_origen: idOrigen,
+                    p_id_cuenta_destino: idDestino,
+                    p_id_empleado: sesion.id_empleado,
+                    p_monto: monto,
+                    p_concepto: concepto
+                });
+
+                await cargarCuentas();
+
+                if (error) {
+                    const cuentaVerificada = cuentas.find(c => c.id_cuenta === idOrigen);
+                    mostrarRollback(error.message, cuentaVerificada);
+                    BancaUI.mostrarToast('ROLLBACK ejecutado por PostgreSQL.', 'error');
+                } else {
+                    mostrarCommit(data);
+                    BancaUI.mostrarToast(`COMMIT confirmado: ${data.codigo_comprobante}`, 'success');
+                    inputMonto.value = '';
+                    inputConcepto.value = '';
+                    await cargarTransacciones();
+                }
+            } finally {
+                btnEjecutar.disabled = false;
+            }
+        });
+
+        selTipo.addEventListener('change', actualizarVisibilidadDestino);
+        inputBuscar.addEventListener('input', filtrar);
+        document.getElementById('btn-refrescar').addEventListener('click', () => { cargarCuentas(); cargarTransacciones(); });
+        if (sesion) {
+            actualizarVisibilidadDestino();
+            cargarCuentas().then(cargarTransacciones);
+        }
+    </script>
+</body>
+</html>

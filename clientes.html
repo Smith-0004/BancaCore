@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clientes · BancaCore</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <aside id="sidebar-root" class="sidebar"></aside>
+        <div class="app-main">
+            <header id="topbar-root" class="topbar"></header>
+            <main class="page-content">
+                <section class="card">
+                    <div class="card-header">
+                        <div>
+                            <div class="card-title"><i data-lucide="users"></i> <span id="form-titulo">Registrar Nuevo Cliente</span></div>
+                            <div class="card-subtitle">Expediente maestro de titulares y personas naturales/jurídicas</div>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <form id="form-cliente">
+                            <input type="hidden" id="id_cliente">
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label class="form-label" for="ci_nit">CI / NIT *</label>
+                                    <input type="text" id="ci_nit" class="form-control" placeholder="ej. 6458210-CB" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="nombres">Nombres *</label>
+                                    <input type="text" id="nombres" class="form-control" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="apellidos">Apellidos *</label>
+                                    <input type="text" id="apellidos" class="form-control" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="fecha_nacimiento">Fecha de Nacimiento *</label>
+                                    <input type="date" id="fecha_nacimiento" class="form-control" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="telefono">Teléfono *</label>
+                                    <input type="text" id="telefono" class="form-control" placeholder="ej. 71745210" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="correo">Correo Electrónico *</label>
+                                    <input type="email" id="correo" class="form-control" placeholder="cliente@correo.bo" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="id_sucursal_registro">Sucursal de Registro *</label>
+                                    <select id="id_sucursal_registro" class="form-select" required></select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="estado">Estado *</label>
+                                    <select id="estado" class="form-select" required>
+                                        <option value="Activo">Activo</option>
+                                        <option value="Suspendido">Suspendido</option>
+                                    </select>
+                                </div>
+                                <div class="form-group full">
+                                    <label class="form-label" for="direccion">Dirección Domiciliaria *</label>
+                                    <input type="text" id="direccion" class="form-control" required>
+                                </div>
+                            </div>
+                            <div class="form-actions">
+                                <button type="button" id="btn-cancelar" class="btn btn-secondary" style="display:none;">Cancelar Edición</button>
+                                <button type="submit" class="btn btn-primary"><i data-lucide="save"></i> Guardar Cliente</button>
+                            </div>
+                        </form>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div class="card-title"><i data-lucide="list"></i> Cartera de Clientes</div>
+                        <div class="toolbar">
+                            <div class="search-box">
+                                <i data-lucide="search"></i>
+                                <input type="text" id="buscar" class="form-control" placeholder="Buscar por CI/NIT, nombre, correo o sucursal...">
+                            </div>
+                            <button type="button" id="btn-refrescar" class="btn btn-secondary btn-sm"><i data-lucide="refresh-cw"></i> Actualizar</button>
+                        </div>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>CI / NIT</th>
+                                    <th>Titular</th>
+                                    <th>Contacto</th>
+                                    <th>Sucursal Registro</th>
+                                    <th>Nacimiento</th>
+                                    <th>Estado</th>
+                                    <th class="num">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbody-datos">
+                                <tr><td colspan="7" class="empty-state">Cargando clientes...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="auth.js"></script>
+    <script src="nav.js"></script>
+    <script>
+        const sesion = window.BancaNav.inicializar('Clientes del Banco', 'Alta, actualización y consulta de titulares');
+        let registros = [];
+
+        const form = document.getElementById('form-cliente');
+        const idInput = document.getElementById('id_cliente');
+        const btnCancelar = document.getElementById('btn-cancelar');
+        const formTitulo = document.getElementById('form-titulo');
+        const tbody = document.getElementById('tbody-datos');
+        const inputBuscar = document.getElementById('buscar');
+
+        function limpiarFormulario() {
+            form.reset();
+            idInput.value = '';
+            formTitulo.textContent = 'Registrar Nuevo Cliente';
+            btnCancelar.style.display = 'none';
+        }
+
+        async function cargarSucursales() {
+            const { data, error } = await db.from('sucursales').select('id_sucursal, nombre, ciudad').order('nombre');
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            document.getElementById('id_sucursal_registro').innerHTML = '<option value="">Seleccione sucursal...</option>' +
+                (data || []).map(s => `<option value="${s.id_sucursal}">${BancaUI.esc(s.nombre)} (${BancaUI.esc(s.ciudad)})</option>`).join('');
+        }
+
+        function renderTabla(lista) {
+            if (!lista.length) {
+                tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No existen clientes coincidentes.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = lista.map(c => `
+                <tr>
+                    <td class="mono"><strong>${BancaUI.esc(c.ci_nit)}</strong></td>
+                    <td><strong>${BancaUI.esc(c.nombres)} ${BancaUI.esc(c.apellidos)}</strong><br><span style="font-size:12px;color:var(--text-muted)">${BancaUI.esc(c.direccion)}</span></td>
+                    <td>${BancaUI.esc(c.correo)}<br><span class="mono" style="font-size:12px;color:var(--text-muted)">${BancaUI.esc(c.telefono)}</span></td>
+                    <td>${BancaUI.esc(c.sucursales?.nombre || '—')}</td>
+                    <td>${BancaUI.formatoFecha(c.fecha_nacimiento)}</td>
+                    <td>${BancaUI.badgeEstado(c.estado)}</td>
+                    <td>
+                        <div class="actions-cell">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="editarRegistro(${c.id_cliente})">Editar</button>
+                            <button type="button" class="btn btn-danger-outline btn-sm" onclick="eliminarRegistro(${c.id_cliente})">Eliminar</button>
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        async function cargarDatos() {
+            const { data, error } = await db
+                .from('clientes')
+                .select('*, sucursales ( nombre )')
+                .order('id_cliente', { ascending: false });
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            registros = data || [];
+            filtrar();
+        }
+
+        function filtrar() {
+            const q = inputBuscar.value.trim().toLowerCase();
+            renderTabla(registros.filter(r =>
+                `${r.ci_nit} ${r.nombres} ${r.apellidos} ${r.correo} ${r.sucursales?.nombre || ''}`.toLowerCase().includes(q)
+            ));
+        }
+
+        window.editarRegistro = function(id) {
+            const r = registros.find(x => x.id_cliente === id);
+            if (!r) return;
+            idInput.value = r.id_cliente;
+            document.getElementById('ci_nit').value = r.ci_nit;
+            document.getElementById('nombres').value = r.nombres;
+            document.getElementById('apellidos').value = r.apellidos;
+            document.getElementById('fecha_nacimiento').value = String(r.fecha_nacimiento).slice(0, 10);
+            document.getElementById('telefono').value = r.telefono;
+            document.getElementById('correo').value = r.correo;
+            document.getElementById('direccion').value = r.direccion;
+            document.getElementById('id_sucursal_registro').value = r.id_sucursal_registro;
+            document.getElementById('estado').value = r.estado;
+            formTitulo.textContent = `Editando Cliente: ${r.nombres} ${r.apellidos}`;
+            btnCancelar.style.display = 'inline-flex';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        window.eliminarRegistro = async function(id) {
+            if (!confirm('¿Eliminar cliente? Si posee cuentas o préstamos vinculados, PostgreSQL impedirá el borrado.')) return;
+            const { error } = await db.from('clientes').delete().eq('id_cliente', id);
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            BancaUI.mostrarToast('Cliente eliminado.', 'success');
+            if (Number(idInput.value) === id) limpiarFormulario();
+            cargarDatos();
+        };
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                ci_nit: document.getElementById('ci_nit').value.trim(),
+                nombres: document.getElementById('nombres').value.trim(),
+                apellidos: document.getElementById('apellidos').value.trim(),
+                fecha_nacimiento: document.getElementById('fecha_nacimiento').value,
+                telefono: document.getElementById('telefono').value.trim(),
+                correo: document.getElementById('correo').value.trim(),
+                direccion: document.getElementById('direccion').value.trim(),
+                id_sucursal_registro: Number(document.getElementById('id_sucursal_registro').value),
+                estado: document.getElementById('estado').value
+            };
+            const id = idInput.value;
+            const res = id
+                ? await db.from('clientes').update(payload).eq('id_cliente', Number(id))
+                : await db.from('clientes').insert([payload]);
+            if (res.error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(res.error), 'error');
+            BancaUI.mostrarToast(id ? 'Cliente actualizado.' : 'Cliente registrado exitosamente.', 'success');
+            limpiarFormulario();
+            cargarDatos();
+        });
+
+        btnCancelar.addEventListener('click', limpiarFormulario);
+        inputBuscar.addEventListener('input', filtrar);
+        document.getElementById('btn-refrescar').addEventListener('click', cargarDatos);
+        if (sesion) cargarSucursales().then(cargarDatos);
+    </script>
+</body>
+</html>

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Iniciar Sesión · BancaCore</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="login-page">
+    <main class="login-card">
+        <div class="login-header">
+            <div class="login-logo">
+                <svg width="30" height="30" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                    <path d="M18 5L30 12V14.5H6V12L18 5Z" fill="#FFFFFF"/>
+                    <rect x="9.5" y="17" width="3.2" height="10" rx="1" fill="#CBD5E1"/>
+                    <rect x="16.4" y="17" width="3.2" height="10" rx="1" fill="#CBD5E1"/>
+                    <rect x="23.3" y="17" width="3.2" height="10" rx="1" fill="#CBD5E1"/>
+                    <rect x="6" y="28.5" width="24" height="2.8" rx="1" fill="#FFFFFF"/>
+                </svg>
+            </div>
+            <h1>BancaCore</h1>
+            <p>Sistema de Gestión Bancaria Integral</p>
+        </div>
+
+        <div id="login-error" class="alert-box alert-error" role="alert"></div>
+
+        <form id="form-login" novalidate>
+            <div class="form-group" style="margin-bottom: 14px;">
+                <label class="form-label" for="identificador">Usuario o correo institucional</label>
+                <input
+                    type="text"
+                    id="identificador"
+                    class="form-control"
+                    placeholder="ej. admin o carlos.mendoza@bancacore.bo"
+                    autocomplete="username"
+                    required
+                >
+            </div>
+
+            <div class="form-group" style="margin-bottom: 20px;">
+                <label class="form-label" for="clave">Contraseña</label>
+                <input
+                    type="password"
+                    id="clave"
+                    class="form-control"
+                    placeholder="Ingrese su contraseña"
+                    autocomplete="current-password"
+                    required
+                >
+            </div>
+
+            <button type="submit" id="btn-ingresar" class="btn btn-primary" style="width: 100%; padding: 10px 16px;">
+                <i data-lucide="shield-check"></i>
+                <span>Ingresar al Sistema</span>
+            </button>
+        </form>
+
+        <div class="demo-box">
+            <button type="button" id="btn-toggle-demo" class="demo-toggle">
+                <span>Credenciales de evaluación</span>
+                <i data-lucide="chevron-down" id="demo-chevron"></i>
+            </button>
+            <div id="demo-list" class="demo-list">
+                <div class="demo-item">
+                    <div>
+                        <strong>Administrador</strong><br>
+                        Usuario: <code>admin</code> · Clave: <code>admin123</code>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" data-fill-user="admin" data-fill-pass="admin123">Usar</button>
+                </div>
+                <div class="demo-item">
+                    <div>
+                        <strong>Cajero (Cochabamba)</strong><br>
+                        Usuario: <code>cajero.cbba</code> · Clave: <code>cajero123</code>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" data-fill-user="cajero.cbba" data-fill-pass="cajero123">Usar</button>
+                </div>
+                <div class="demo-item">
+                    <div>
+                        <strong>Asesor (La Paz)</strong><br>
+                        Usuario: <code>asesor.lpz</code> · Clave: <code>asesor123</code>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" data-fill-user="asesor.lpz" data-fill-pass="asesor123">Usar</button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="config.js"></script>
+    <script src="auth.js"></script>
+    <script>
+        if (window.BancaAuth.obtenerSesion()) {
+            window.location.replace('dashboard.html');
+        }
+
+        if (window.lucide) window.lucide.createIcons();
+
+        const formLogin = document.getElementById('form-login');
+        const errorBox = document.getElementById('login-error');
+        const btnIngresar = document.getElementById('btn-ingresar');
+        const inputUser = document.getElementById('identificador');
+        const inputPass = document.getElementById('clave');
+
+        document.getElementById('btn-toggle-demo').addEventListener('click', () => {
+            const lista = document.getElementById('demo-list');
+            lista.classList.toggle('open');
+        });
+
+        document.querySelectorAll('[data-fill-user]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                inputUser.value = btn.dataset.fillUser;
+                inputPass.value = btn.dataset.fillPass;
+                errorBox.classList.remove('show');
+                inputUser.focus();
+            });
+        });
+
+        formLogin.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            errorBox.classList.remove('show');
+            btnIngresar.disabled = true;
+            btnIngresar.innerHTML = '<span>Verificando credenciales...</span>';
+
+            try {
+                await window.BancaAuth.iniciarSesion(inputUser.value, inputPass.value);
+                window.location.replace('dashboard.html');
+            } catch (err) {
+                errorBox.textContent = err.message;
+                errorBox.classList.add('show');
+                btnIngresar.disabled = false;
+                btnIngresar.innerHTML = '<i data-lucide="shield-check"></i><span>Ingresar al Sistema</span>';
+                if (window.lucide) window.lucide.createIcons();
+            }
+        });
+    </script>
+</body>
+</html>

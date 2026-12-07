@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Empleados · BancaCore</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <aside id="sidebar-root" class="sidebar"></aside>
+        <div class="app-main">
+            <header id="topbar-root" class="topbar"></header>
+            <main class="page-content">
+                <section class="card">
+                    <div class="card-header">
+                        <div>
+                            <div class="card-title"><i data-lucide="user-cog"></i> <span id="form-titulo">Registrar Empleado / Usuario</span></div>
+                            <div class="card-subtitle">Personal bancario autorizado con credenciales de acceso al sistema</div>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <form id="form-empleado">
+                            <input type="hidden" id="id_empleado">
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label class="form-label" for="id_sucursal">Sucursal Asignada *</label>
+                                    <select id="id_sucursal" class="form-select" required></select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="nombre_completo">Nombre Completo *</label>
+                                    <input type="text" id="nombre_completo" class="form-control" placeholder="Nombres y apellidos" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="usuario">Usuario de Acceso *</label>
+                                    <input type="text" id="usuario" class="form-control" placeholder="ej. cajero.norte" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="correo">Correo Institucional *</label>
+                                    <input type="email" id="correo" class="form-control" placeholder="nombre@bancacore.bo" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="clave">Contraseña *</label>
+                                    <input type="password" id="clave" class="form-control" placeholder="Clave de ingreso" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="rol">Rol *</label>
+                                    <select id="rol" class="form-select" required>
+                                        <option value="Cajero">Cajero</option>
+                                        <option value="Asesor">Asesor</option>
+                                        <option value="Administrador">Administrador</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="estado">Estado *</label>
+                                    <select id="estado" class="form-select" required>
+                                        <option value="Activo">Activo</option>
+                                        <option value="Inactivo">Inactivo</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="fecha_ingreso">Fecha de Ingreso *</label>
+                                    <input type="date" id="fecha_ingreso" class="form-control" required>
+                                </div>
+                            </div>
+                            <div class="form-actions">
+                                <button type="button" id="btn-cancelar" class="btn btn-secondary" style="display:none;">Cancelar Edición</button>
+                                <button type="submit" class="btn btn-primary"><i data-lucide="save"></i> Guardar Empleado</button>
+                            </div>
+                        </form>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div class="card-title"><i data-lucide="list"></i> Nómina de Empleados</div>
+                        <div class="toolbar">
+                            <div class="search-box">
+                                <i data-lucide="search"></i>
+                                <input type="text" id="buscar" class="form-control" placeholder="Buscar por nombre, usuario, rol o sucursal...">
+                            </div>
+                            <button type="button" id="btn-refrescar" class="btn btn-secondary btn-sm"><i data-lucide="refresh-cw"></i> Actualizar</button>
+                        </div>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Nombre Completo</th>
+                                    <th>Usuario</th>
+                                    <th>Correo</th>
+                                    <th>Sucursal</th>
+                                    <th>Rol</th>
+                                    <th>Ingreso</th>
+                                    <th>Estado</th>
+                                    <th class="num">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbody-datos">
+                                <tr><td colspan="8" class="empty-state">Cargando empleados...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="auth.js"></script>
+    <script src="nav.js"></script>
+    <script>
+        const sesion = window.BancaNav.inicializar('Empleados y Usuarios', 'Control de operadores, asesores y credenciales');
+        let registros = [];
+
+        const form = document.getElementById('form-empleado');
+        const idInput = document.getElementById('id_empleado');
+        const btnCancelar = document.getElementById('btn-cancelar');
+        const formTitulo = document.getElementById('form-titulo');
+        const tbody = document.getElementById('tbody-datos');
+        const inputBuscar = document.getElementById('buscar');
+        const fechaInput = document.getElementById('fecha_ingreso');
+
+        function hoyISO() { return new Date().toISOString().slice(0, 10); }
+
+        function limpiarFormulario() {
+            form.reset();
+            idInput.value = '';
+            fechaInput.value = hoyISO();
+            formTitulo.textContent = 'Registrar Empleado / Usuario';
+            btnCancelar.style.display = 'none';
+        }
+
+        async function cargarSucursales() {
+            const { data, error } = await db.from('sucursales').select('id_sucursal, codigo_sucursal, nombre, ciudad').order('nombre');
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            const sel = document.getElementById('id_sucursal');
+            sel.innerHTML = '<option value="">Seleccione sucursal...</option>' +
+                (data || []).map(s => `<option value="${s.id_sucursal}">${BancaUI.esc(s.codigo_sucursal)} - ${BancaUI.esc(s.nombre)} (${BancaUI.esc(s.ciudad)})</option>`).join('');
+        }
+
+        function renderTabla(lista) {
+            if (!lista.length) {
+                tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No existen empleados registrados.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = lista.map(e => `
+                <tr>
+                    <td><strong>${BancaUI.esc(e.nombre_completo)}</strong></td>
+                    <td class="mono">${BancaUI.esc(e.usuario)}</td>
+                    <td>${BancaUI.esc(e.correo)}</td>
+                    <td>${BancaUI.esc(e.sucursales?.nombre || '—')}</td>
+                    <td><span class="badge badge-primary">${BancaUI.esc(e.rol)}</span></td>
+                    <td>${BancaUI.formatoFecha(e.fecha_ingreso)}</td>
+                    <td>${BancaUI.badgeEstado(e.estado)}</td>
+                    <td>
+                        <div class="actions-cell">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="editarRegistro(${e.id_empleado})">Editar</button>
+                            <button type="button" class="btn btn-danger-outline btn-sm" onclick="eliminarRegistro(${e.id_empleado})">Eliminar</button>
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        async function cargarDatos() {
+            const { data, error } = await db
+                .from('empleados')
+                .select('*, sucursales ( nombre )')
+                .order('id_empleado', { ascending: true });
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            registros = data || [];
+            filtrar();
+        }
+
+        function filtrar() {
+            const q = inputBuscar.value.trim().toLowerCase();
+            renderTabla(registros.filter(r =>
+                `${r.nombre_completo} ${r.usuario} ${r.correo} ${r.rol} ${r.sucursales?.nombre || ''}`.toLowerCase().includes(q)
+            ));
+        }
+
+        window.editarRegistro = function(id) {
+            const r = registros.find(x => x.id_empleado === id);
+            if (!r) return;
+            idInput.value = r.id_empleado;
+            document.getElementById('id_sucursal').value = r.id_sucursal;
+            document.getElementById('nombre_completo').value = r.nombre_completo;
+            document.getElementById('usuario').value = r.usuario;
+            document.getElementById('correo').value = r.correo;
+            document.getElementById('clave').value = r.clave;
+            document.getElementById('rol').value = r.rol;
+            document.getElementById('estado').value = r.estado;
+            fechaInput.value = String(r.fecha_ingreso).slice(0, 10);
+            formTitulo.textContent = `Editando Empleado: ${r.usuario}`;
+            btnCancelar.style.display = 'inline-flex';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        window.eliminarRegistro = async function(id) {
+            if (id === sesion.id_empleado) {
+                return BancaUI.mostrarToast('No puede eliminar su propio usuario mientras tiene sesión activa.', 'warning');
+            }
+            if (!confirm('¿Desea eliminar este empleado?')) return;
+            const { error } = await db.from('empleados').delete().eq('id_empleado', id);
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            BancaUI.mostrarToast('Empleado eliminado correctamente.', 'success');
+            if (Number(idInput.value) === id) limpiarFormulario();
+            cargarDatos();
+        };
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                id_sucursal: Number(document.getElementById('id_sucursal').value),
+                nombre_completo: document.getElementById('nombre_completo').value.trim(),
+                usuario: document.getElementById('usuario').value.trim(),
+                correo: document.getElementById('correo').value.trim(),
+                clave: document.getElementById('clave').value.trim(),
+                rol: document.getElementById('rol').value,
+                estado: document.getElementById('estado').value,
+                fecha_ingreso: fechaInput.value
+            };
+            const id = idInput.value;
+            const res = id
+                ? await db.from('empleados').update(payload).eq('id_empleado', Number(id))
+                : await db.from('empleados').insert([payload]);
+            if (res.error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(res.error), 'error');
+            BancaUI.mostrarToast(id ? 'Empleado actualizado.' : 'Empleado registrado exitosamente.', 'success');
+            limpiarFormulario();
+            cargarDatos();
+        });
+
+        btnCancelar.addEventListener('click', limpiarFormulario);
+        inputBuscar.addEventListener('input', filtrar);
+        document.getElementById('btn-refrescar').addEventListener('click', cargarDatos);
+        if (sesion) {
+            fechaInput.value = hoyISO();
+            cargarSucursales().then(cargarDatos);
+        }
+    </script>
+</body>
+</html>

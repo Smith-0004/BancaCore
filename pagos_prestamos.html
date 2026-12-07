@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pagos de Préstamos · BancaCore</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <aside id="sidebar-root" class="sidebar"></aside>
+        <div class="app-main">
+            <header id="topbar-root" class="topbar"></header>
+            <main class="page-content">
+                <section class="grid-split" style="margin-bottom: 22px;">
+                    <div class="card" style="margin-bottom: 0;">
+                        <div class="card-header">
+                            <div>
+                                <div class="card-title"><i data-lucide="receipt"></i> Registrar Pago de Cuota (RPC Atómico)</div>
+                                <div class="card-subtitle">Actualiza en una sola transacción: <code>cuentas_bancarias</code>, <code>transacciones_financieras</code>, <code>pagos_prestamos</code> y <code>prestamos</code></div>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <form id="form-pago" novalidate>
+                                <div class="form-grid">
+                                    <div class="form-group full">
+                                        <label class="form-label" for="id_prestamo">Préstamo a Amortizar *</label>
+                                        <select id="id_prestamo" class="form-select"></select>
+                                    </div>
+                                    <div class="form-group full">
+                                        <label class="form-label" for="id_cuenta_origen">Cuenta Bancaria de Débito *</label>
+                                        <select id="id_cuenta_origen" class="form-select"></select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label" for="monto_pago">Monto de la Cuota *</label>
+                                        <input type="number" id="monto_pago" class="form-control num" step="0.01" placeholder="0.00">
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label" for="concepto">Concepto del Pago</label>
+                                        <input type="text" id="concepto" class="form-control" placeholder="ej. Amortización cuota mensual">
+                                    </div>
+                                </div>
+
+                                <div class="demo-rollback-bar">
+                                    <button type="button" id="btn-demo-exceso" class="btn btn-warning-outline btn-sm">
+                                        <i data-lucide="shield-alert"></i> Probar Rollback (Excede Saldo del Préstamo)
+                                    </button>
+                                </div>
+
+                                <div class="form-actions">
+                                    <button type="reset" class="btn btn-secondary">Limpiar</button>
+                                    <button type="submit" id="btn-pagar" class="btn btn-primary">
+                                        <i data-lucide="check-circle-2"></i> Aplicar Pago Atómico
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <div id="panel-estado-pago" class="tx-status-panel">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                            <div class="card-title"><i data-lucide="activity"></i> Resultado Transaccional (4 Tablas)</div>
+                            <span id="pago-badge" class="badge badge-neutral">EN ESPERA</span>
+                        </div>
+                        <p id="pago-mensaje" style="margin-top:10px;font-size:13px;color:var(--text-secondary);">
+                            Si la cuenta no tiene fondos o el monto supera el saldo pendiente del crédito, PostgreSQL revierte los 4 cambios automáticamente.
+                        </p>
+                        <div id="pago-detalles" class="tx-detail-list" style="display:none;"></div>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div class="card-title"><i data-lucide="list"></i> Historial de Cuotas Pagadas</div>
+                        <div class="toolbar">
+                            <div class="search-box">
+                                <i data-lucide="search"></i>
+                                <input type="text" id="buscar" class="form-control" placeholder="Buscar por préstamo, cliente o comprobante...">
+                            </div>
+                            <button type="button" id="btn-refrescar" class="btn btn-secondary btn-sm"><i data-lucide="refresh-cw"></i> Actualizar</button>
+                        </div>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Préstamo</th>
+                                    <th>Cliente</th>
+                                    <th>Comprobante TRX</th>
+                                    <th class="num">Cuota N°</th>
+                                    <th class="num">Monto Pagado</th>
+                                    <th>Fecha de Pago</th>
+                                    <th>Estado</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbody-datos">
+                                <tr><td colspan="7" class="empty-state">Cargando historial de pagos...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="auth.js"></script>
+    <script src="nav.js"></script>
+    <script>
+        const sesion = window.BancaNav.inicializar('Pagos de Préstamos', 'Amortización atómica con actualización simultánea de cuenta y saldo de crédito');
+        let prestamos = [];
+        let cuentas = [];
+        let pagos = [];
+
+        const form = document.getElementById('form-pago');
+        const selPrestamo = document.getElementById('id_prestamo');
+        const selCuenta = document.getElementById('id_cuenta_origen');
+        const inputMonto = document.getElementById('monto_pago');
+        const inputConcepto = document.getElementById('concepto');
+        const btnPagar = document.getElementById('btn-pagar');
+        const panelEstado = document.getElementById('panel-estado-pago');
+        const pagoBadge = document.getElementById('pago-badge');
+        const pagoMensaje = document.getElementById('pago-mensaje');
+        const pagoDetalles = document.getElementById('pago-detalles');
+        const tbody = document.getElementById('tbody-datos');
+        const inputBuscar = document.getElementById('buscar');
+
+        async function cargarSelectores() {
+            const [resPre, resCta] = await Promise.all([
+                db.from('prestamos')
+                    .select('id_prestamo, codigo_prestamo, saldo_pendiente, estado, id_cuenta_desembolso, clientes ( nombres, apellidos ), cuentas_bancarias ( moneda )')
+                    .order('id_prestamo'),
+                db.from('cuentas_bancarias')
+                    .select('id_cuenta, numero_cuenta, saldo_actual, moneda, estado, clientes ( nombres, apellidos )')
+                    .order('id_cuenta')
+            ]);
+            prestamos = resPre.data || [];
+            cuentas = resCta.data || [];
+
+            const prevPre = selPrestamo.value;
+            const prevCta = selCuenta.value;
+
+            selPrestamo.innerHTML = '<option value="">Seleccione préstamo...</option>' +
+                prestamos.map(p => {
+                    const mon = p.cuentas_bancarias?.moneda || 'BOB';
+                    const cli = p.clientes ? `${p.clientes.nombres} ${p.clientes.apellidos}` : '';
+                    return `<option value="${p.id_prestamo}">${BancaUI.esc(p.codigo_prestamo)} · ${BancaUI.esc(cli)} · Pendiente: ${BancaUI.formatoMoneda(p.saldo_pendiente, mon)} [${BancaUI.esc(p.estado)}]</option>`;
+                }).join('');
+
+            selCuenta.innerHTML = '<option value="">Seleccione cuenta de débito...</option>' +
+                cuentas.map(c => {
+                    const cli = c.clientes ? `${c.clientes.nombres} ${c.clientes.apellidos}` : '';
+                    return `<option value="${c.id_cuenta}">${BancaUI.esc(c.numero_cuenta)} · ${BancaUI.esc(cli)} · Saldo: ${BancaUI.formatoMoneda(c.saldo_actual, c.moneda)} [${BancaUI.esc(c.estado)}]</option>`;
+                }).join('');
+
+            if (prevPre) selPrestamo.value = prevPre;
+            if (prevCta) selCuenta.value = prevCta;
+        }
+
+        selPrestamo.addEventListener('change', () => {
+            const p = prestamos.find(x => x.id_prestamo === Number(selPrestamo.value));
+            if (p && p.id_cuenta_desembolso) selCuenta.value = p.id_cuenta_desembolso;
+        });
+
+        function renderTabla(lista) {
+            if (!lista.length) {
+                tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No existen cuotas registradas.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = lista.map(pp => {
+                const moneda = pp.transacciones_financieras?.moneda || 'BOB';
+                const cli = pp.prestamos?.clientes
+                    ? `${pp.prestamos.clientes.nombres} ${pp.prestamos.clientes.apellidos}`
+                    : '—';
+                return `
+                    <tr>
+                        <td class="mono"><strong>${BancaUI.esc(pp.prestamos?.codigo_prestamo || '—')}</strong></td>
+                        <td>${BancaUI.esc(cli)}</td>
+                        <td class="mono">${BancaUI.esc(pp.transacciones_financieras?.codigo_comprobante || '—')}</td>
+                        <td class="num"><span class="badge badge-primary">Cuota #${pp.numero_cuota}</span></td>
+                        <td class="num amount-positive">${BancaUI.formatoMoneda(pp.monto_pagado, moneda)}</td>
+                        <td>${BancaUI.formatoFechaHora(pp.fecha_pago)}</td>
+                        <td>${BancaUI.badgeEstado(pp.estado)}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        async function cargarPagos() {
+            const { data, error } = await db
+                .from('pagos_prestamos')
+                .select(`
+                    *,
+                    prestamos ( codigo_prestamo, clientes ( nombres, apellidos ) ),
+                    transacciones_financieras ( codigo_comprobante, moneda )
+                `)
+                .order('id_pago_prestamo', { ascending: false });
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            pagos = data || [];
+            filtrar();
+        }
+
+        function filtrar() {
+            const q = inputBuscar.value.trim().toLowerCase();
+            renderTabla(pagos.filter(p =>
+                `${p.prestamos?.codigo_prestamo || ''} ${p.prestamos?.clientes?.nombres || ''} ${p.prestamos?.clientes?.apellidos || ''} ${p.transacciones_financieras?.codigo_comprobante || ''}`.toLowerCase().includes(q)
+            ));
+        }
+
+        document.getElementById('btn-demo-exceso').addEventListener('click', () => {
+            const preVigente = prestamos.find(p => p.estado !== 'Pagado') || prestamos[0];
+            if (!preVigente) return;
+            selPrestamo.value = preVigente.id_prestamo;
+            selCuenta.value = preVigente.id_cuenta_desembolso;
+            inputMonto.value = (Number(preVigente.saldo_pendiente) + 5000).toFixed(2);
+            inputConcepto.value = 'Prueba ROLLBACK: monto excede saldo pendiente del préstamo';
+            BancaUI.mostrarToast('Escenario inválido cargado. Presione "Aplicar Pago Atómico" para ver el ROLLBACK.', 'warning');
+        });
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!selPrestamo.value || !selCuenta.value) {
+                return BancaUI.mostrarToast('Seleccione el préstamo y la cuenta de débito.', 'warning');
+            }
+            const idPre = Number(selPrestamo.value);
+            const idCta = Number(selCuenta.value);
+            const monto = inputMonto.value === '' ? 0 : Number(inputMonto.value);
+
+            btnPagar.disabled = true;
+            try {
+                const { data, error } = await db.rpc('registrar_pago_prestamo', {
+                    p_id_prestamo: idPre,
+                    p_id_cuenta_origen: idCta,
+                    p_id_empleado: sesion.id_empleado,
+                    p_monto_pago: monto,
+                    p_concepto: inputConcepto.value.trim()
+                });
+
+                await cargarSelectores();
+
+                if (error) {
+                    panelEstado.className = 'tx-status-panel state-rollback';
+                    pagoBadge.className = 'badge badge-danger';
+                    pagoBadge.textContent = 'ROLLBACK EJECUTADO';
+                    pagoMensaje.textContent = error.message;
+                    pagoDetalles.style.display = 'flex';
+                    pagoDetalles.innerHTML = `
+                        <div class="tx-detail-row"><span>Integridad transaccional</span><strong class="amount-negative">Las 4 tablas permanecieron intactas</strong></div>
+                        <div class="tx-detail-row"><span>Cuota generada</span><strong>Ninguna</strong></div>
+                    `;
+                    BancaUI.mostrarToast('ROLLBACK ejecutado en pago de préstamo.', 'error');
+                } else {
+                    panelEstado.className = 'tx-status-panel state-commit';
+                    pagoBadge.className = 'badge badge-success';
+                    pagoBadge.textContent = 'COMMIT CONFIRMADO';
+                    pagoMensaje.textContent = data.mensaje;
+                    pagoDetalles.style.display = 'flex';
+                    pagoDetalles.innerHTML = `
+                        <div class="tx-detail-row"><span>Comprobante TRX</span><strong class="mono">${BancaUI.esc(data.codigo_comprobante)}</strong></div>
+                        <div class="tx-detail-row"><span>Préstamo / Cuota</span><strong>${BancaUI.esc(data.codigo_prestamo)} · Cuota #${data.numero_cuota}</strong></div>
+                        <div class="tx-detail-row"><span>Saldo Cuenta Actualizado</span><strong>${BancaUI.formatoMoneda(data.saldo_posterior_cuenta, data.moneda)}</strong></div>
+                        <div class="tx-detail-row"><span>Nuevo Saldo del Préstamo</span><strong class="amount-positive">${BancaUI.formatoMoneda(data.saldo_pendiente_prestamo, data.moneda)} (${BancaUI.esc(data.estado_prestamo)})</strong></div>
+                    `;
+                    BancaUI.mostrarToast(`Pago aplicado (Cuota #${data.numero_cuota}).`, 'success');
+                    inputMonto.value = '';
+                    inputConcepto.value = '';
+                    await cargarPagos();
+                }
+            } finally {
+                btnPagar.disabled = false;
+            }
+        });
+
+        inputBuscar.addEventListener('input', filtrar);
+        document.getElementById('btn-refrescar').addEventListener('click', () => { cargarSelectores(); cargarPagos(); });
+        if (sesion) cargarSelectores().then(cargarPagos);
+    </script>
+</body>
+</html>

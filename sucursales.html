@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sucursales · BancaCore</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <aside id="sidebar-root" class="sidebar"></aside>
+        <div class="app-main">
+            <header id="topbar-root" class="topbar"></header>
+            <main class="page-content">
+                <section class="card">
+                    <div class="card-header">
+                        <div>
+                            <div class="card-title"><i data-lucide="building-2"></i> <span id="form-titulo">Registrar Nueva Sucursal</span></div>
+                            <div class="card-subtitle">Administración de agencias físicas de la entidad financiera</div>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <form id="form-sucursal">
+                            <input type="hidden" id="id_sucursal">
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label class="form-label" for="codigo_sucursal">Código de Sucursal *</label>
+                                    <input type="text" id="codigo_sucursal" class="form-control" placeholder="ej. SUC-CBBA-04" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="nombre">Nombre de Agencia *</label>
+                                    <input type="text" id="nombre" class="form-control" placeholder="ej. Agencia América Norte" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="ciudad">Ciudad *</label>
+                                    <input type="text" id="ciudad" class="form-control" placeholder="ej. Cochabamba" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="telefono">Teléfono</label>
+                                    <input type="text" id="telefono" class="form-control" placeholder="ej. 4-4521800">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="estado">Estado *</label>
+                                    <select id="estado" class="form-select" required>
+                                        <option value="Activa">Activa</option>
+                                        <option value="Inactiva">Inactiva</option>
+                                    </select>
+                                </div>
+                                <div class="form-group full">
+                                    <label class="form-label" for="direccion">Dirección Completa *</label>
+                                    <input type="text" id="direccion" class="form-control" placeholder="Av. / Calle, número y zona" required>
+                                </div>
+                            </div>
+                            <div class="form-actions">
+                                <button type="button" id="btn-cancelar" class="btn btn-secondary" style="display:none;">Cancelar Edición</button>
+                                <button type="submit" id="btn-guardar" class="btn btn-primary"><i data-lucide="save"></i> Guardar Sucursal</button>
+                            </div>
+                        </form>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-header">
+                        <div class="card-title"><i data-lucide="list"></i> Listado de Sucursales</div>
+                        <div class="toolbar">
+                            <div class="search-box">
+                                <i data-lucide="search"></i>
+                                <input type="text" id="buscar" class="form-control" placeholder="Buscar por código, nombre o ciudad...">
+                            </div>
+                            <button type="button" id="btn-refrescar" class="btn btn-secondary btn-sm"><i data-lucide="refresh-cw"></i> Actualizar</button>
+                        </div>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Código</th>
+                                    <th>Nombre</th>
+                                    <th>Ciudad</th>
+                                    <th>Dirección</th>
+                                    <th>Teléfono</th>
+                                    <th>Estado</th>
+                                    <th class="num">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbody-datos">
+                                <tr><td colspan="7" class="empty-state">Cargando sucursales...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="auth.js"></script>
+    <script src="nav.js"></script>
+    <script>
+        const sesion = window.BancaNav.inicializar('Sucursales Bancarias', 'Gestión de agencias y puntos de atención');
+        let registros = [];
+
+        const form = document.getElementById('form-sucursal');
+        const idInput = document.getElementById('id_sucursal');
+        const btnCancelar = document.getElementById('btn-cancelar');
+        const formTitulo = document.getElementById('form-titulo');
+        const tbody = document.getElementById('tbody-datos');
+        const inputBuscar = document.getElementById('buscar');
+
+        function limpiarFormulario() {
+            form.reset();
+            idInput.value = '';
+            formTitulo.textContent = 'Registrar Nueva Sucursal';
+            btnCancelar.style.display = 'none';
+        }
+
+        function renderTabla(lista) {
+            if (!lista.length) {
+                tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No se encontraron sucursales.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = lista.map(s => `
+                <tr>
+                    <td class="mono"><strong>${BancaUI.esc(s.codigo_sucursal)}</strong></td>
+                    <td>${BancaUI.esc(s.nombre)}</td>
+                    <td>${BancaUI.esc(s.ciudad)}</td>
+                    <td>${BancaUI.esc(s.direccion)}</td>
+                    <td class="mono">${BancaUI.esc(s.telefono || '—')}</td>
+                    <td>${BancaUI.badgeEstado(s.estado)}</td>
+                    <td>
+                        <div class="actions-cell">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="editarRegistro(${s.id_sucursal})">Editar</button>
+                            <button type="button" class="btn btn-danger-outline btn-sm" onclick="eliminarRegistro(${s.id_sucursal})">Eliminar</button>
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        async function cargarDatos() {
+            const { data, error } = await db.from('sucursales').select('*').order('id_sucursal', { ascending: true });
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            registros = data || [];
+            filtrar();
+        }
+
+        function filtrar() {
+            const q = inputBuscar.value.trim().toLowerCase();
+            const filtrados = registros.filter(r =>
+                `${r.codigo_sucursal} ${r.nombre} ${r.ciudad} ${r.direccion} ${r.estado}`.toLowerCase().includes(q)
+            );
+            renderTabla(filtrados);
+        }
+
+        window.editarRegistro = function(id) {
+            const r = registros.find(x => x.id_sucursal === id);
+            if (!r) return;
+            idInput.value = r.id_sucursal;
+            document.getElementById('codigo_sucursal').value = r.codigo_sucursal;
+            document.getElementById('nombre').value = r.nombre;
+            document.getElementById('ciudad').value = r.ciudad;
+            document.getElementById('direccion').value = r.direccion;
+            document.getElementById('telefono').value = r.telefono || '';
+            document.getElementById('estado').value = r.estado;
+            formTitulo.textContent = `Editando Sucursal: ${r.codigo_sucursal}`;
+            btnCancelar.style.display = 'inline-flex';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        window.eliminarRegistro = async function(id) {
+            if (!confirm('¿Desea eliminar esta sucursal? Si tiene empleados, clientes o cuentas asociadas, la operación será rechazada por integridad referencial.')) return;
+            const { error } = await db.from('sucursales').delete().eq('id_sucursal', id);
+            if (error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(error), 'error');
+            BancaUI.mostrarToast('Sucursal eliminada correctamente.', 'success');
+            if (Number(idInput.value) === id) limpiarFormulario();
+            cargarDatos();
+        };
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                codigo_sucursal: document.getElementById('codigo_sucursal').value.trim(),
+                nombre: document.getElementById('nombre').value.trim(),
+                ciudad: document.getElementById('ciudad').value.trim(),
+                direccion: document.getElementById('direccion').value.trim(),
+                telefono: document.getElementById('telefono').value.trim() || null,
+                estado: document.getElementById('estado').value
+            };
+
+            const id = idInput.value;
+            const res = id
+                ? await db.from('sucursales').update(payload).eq('id_sucursal', Number(id))
+                : await db.from('sucursales').insert([payload]);
+
+            if (res.error) return BancaUI.mostrarToast(BancaUI.traducirErrorSQL(res.error), 'error');
+            BancaUI.mostrarToast(id ? 'Sucursal actualizada.' : 'Sucursal registrada exitosamente.', 'success');
+            limpiarFormulario();
+            cargarDatos();
+        });
+
+        btnCancelar.addEventListener('click', limpiarFormulario);
+        inputBuscar.addEventListener('input', filtrar);
+        document.getElementById('btn-refrescar').addEventListener('click', cargarDatos);
+        if (sesion) cargarDatos();
+    </script>
+</body>
+</html>
